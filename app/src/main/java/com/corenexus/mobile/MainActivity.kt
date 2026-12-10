@@ -1,6 +1,7 @@
 package com.corenexus.mobile
 
 import android.os.Bundle
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -12,12 +13,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.corenexus.mobile.data.LocalRoomStore
 
 private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
@@ -121,17 +124,63 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
 }
 
 @Composable
-private fun CollectiveScreen() = PageColumn(
-    "Shared project room",
-    "Every contribution keeps its author identity. Private memories are never shared by default."
-) {
-    Panel("Project space", "Room membership, task scope, and human ownership are designed to be explicit.")
-    Panel("Convergence activity", "Golden links and information spheres will reflect real queued, responding, critique, and synthesis events when orchestration is connected.")
-    Panel("Owner decision", "The coordinator can summarize proposals, but unresolved disagreements remain visible.")
+private fun CollectiveScreen() {
+    val context = LocalContext.current
+    val store = remember(context) { LocalRoomStore(context) }
+    val messages = remember(store) { mutableStateListOf<String>().apply { addAll(store.loadMessages()) } }
     var prompt by remember { mutableStateOf("") }
-    OutlinedTextField(prompt, { prompt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Message the room") }, minLines = 2)
-    Button(onClick = { prompt = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Add local draft") }
-    Text("Preview only: messages are not yet synchronized to a remote project service.", style = MaterialTheme.typography.labelSmall)
+
+    PageColumn(
+        "Shared project room",
+        "Every contribution keeps its author identity. Private memories are never shared by default."
+    ) {
+        Panel("Project space", "Room membership, task scope, and human ownership are designed to be explicit.")
+        Panel("Convergence activity", "Golden links and information spheres will reflect real queued, responding, critique, and synthesis events when orchestration is connected.")
+        Panel("Owner decision", "The coordinator can summarize proposals, but unresolved disagreements remain visible.")
+
+        Text("On-device conversation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (messages.isEmpty()) {
+            Text("No local messages yet. Your first message will be saved on this device.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            messages.forEachIndexed { index, message ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("You · Local message ${index + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(message)
+                    }
+                }
+            }
+        }
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it.take(4000) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Message the room") },
+            minLines = 2
+        )
+        Button(
+            onClick = {
+                val saved = store.appendMessage(prompt)
+                messages.clear()
+                messages.addAll(saved)
+                prompt = ""
+            },
+            enabled = prompt.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Save message on this device") }
+        OutlinedButton(
+            onClick = { store.clear(); messages.clear() },
+            enabled = messages.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Clear local conversation") }
+        Text(
+            "Local-only alpha: these messages are stored on this device and are not sent to other participants or a server.",
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
 }
 
 @Composable
