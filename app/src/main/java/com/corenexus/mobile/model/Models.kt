@@ -4,8 +4,8 @@ data class AgentConfig(
     val id: String,
     val name: String,
     val kind: String,
-    val baseUrl: String,
-    val model: String,
+    val baseUrl: String = "",
+    val model: String = "fake-local",
     val enabled: Boolean = false
 )
 
@@ -33,5 +33,19 @@ data class RoomResult(
     val replies: List<AgentReply>,
     val critiques: List<AgentReply>,
     val synthesis: String,
-    val mode: NexusMode
+    val mode: NexusMode,
+    val unresolvedDisagreement: Boolean = false
+)
+
+enum class ConvergencePhase {
+    IDLE, QUEUED, RESPONDING, CRITIQUE, SYNTHESIS, COMPLETE, ERROR
+}
+
+data class ConvergenceEvent(
+    val id: String,
+    val phase: ConvergencePhase,
+    val agentId: String? = null,
+    val agentName: String? = null,
+    val detail: String,
+    val timestampMs: Long = System.currentTimeMillis()
 )
