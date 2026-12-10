@@ -2,7 +2,7 @@ name: Core Nexus 6.0 Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "release/6.0.0-alpha" ]
+    branches: [ "main", "release/6.0.0-alpha" ]
     paths:
       - "app/**"
       - "*.gradle.kts"
