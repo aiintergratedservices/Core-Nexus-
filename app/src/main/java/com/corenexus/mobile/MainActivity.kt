@@ -1,0 +1,197 @@
+package com.corenexus.mobile
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+private val Ice = Color(0xFFEAF4FF)
+private val Deep = Color(0xFF102B49)
+private val Gold = Color(0xFFFFD36A)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { NexusApp() }
+    }
+}
+
+private enum class Page(val label: String) {
+    HOME("Home"), ROOM("Collective"), AGENTS("Agents"), GATEWAY("Gateway"), VOICE("Voice"), SETTINGS("Settings")
+}
+
+@Composable
+private fun NexusApp() {
+    var page by remember { mutableStateOf(Page.HOME) }
+    var theme by remember { mutableStateOf("Blue Marble") }
+    val dark = theme == "Red Marble"
+    val scheme = if (dark) darkColorScheme(primary = Color(0xFFFF6666), background = Color(0xFF160E14), surface = Color(0xFF251820))
+                 else lightColorScheme(primary = Color(0xFF1766A5), background = Ice, surface = Color.White)
+    MaterialTheme(colorScheme = scheme) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.GATEWAY, Page.VOICE, Page.SETTINGS).forEach { item ->
+                        NavigationBarItem(
+                            selected = page == item,
+                            onClick = { page = item },
+                            icon = { Icon(when(item) {
+                                Page.HOME -> Icons.Default.Home
+                                Page.ROOM -> Icons.Default.Groups
+                                Page.AGENTS -> Icons.Default.Psychology
+                                Page.GATEWAY -> Icons.Default.Hub
+                                Page.VOICE -> Icons.Default.Translate
+                                Page.SETTINGS -> Icons.Default.Settings
+                            }, contentDescription = item.label) },
+                            label = { Text(item.label) }
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(if (dark) listOf(Color(0xFF160E14), Color(0xFF35151E)) else listOf(Ice, Color(0xFFD3E8FF)))
+            ).padding(padding)) {
+                when (page) {
+                    Page.HOME -> HomeScreen(onOpen = { page = it })
+                    Page.ROOM -> CollectiveScreen()
+                    Page.AGENTS -> AgentsScreen()
+                    Page.GATEWAY -> GatewayScreen()
+                    Page.VOICE -> VoiceScreen()
+                    Page.SETTINGS -> SettingsScreen(theme = theme, onTheme = { theme = it })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageColumn(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("CORE NEXUS 6.0", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+        content()
+    }
+}
+
+@Composable
+private fun Panel(title: String, body: String) {
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
+    "One conversation. Infinite possibilities.",
+    "Bring people, personal agents, and AI providers into one human-owned workspace."
+) {
+    Box(Modifier.fillMaxWidth().height(150.dp).background(
+        Brush.radialGradient(listOf(Color(0xFF79C8FF), Deep, Color(0xFF07182C)), radius = 550f),
+        RoundedCornerShape(26.dp)
+    ), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.AllInclusive, null, tint = Gold, modifier = Modifier.size(58.dp))
+            Text("CONVERGENCE", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Contributions converge here", color = Color.White.copy(alpha = .8f))
+        }
+    }
+    Panel("Nexus Collective", "Create shared rooms and invite people or explicitly delegated personal agents.")
+    Panel("Universal Agent Gateway", "Connect compatible assistants without exporting their provider credentials.")
+    Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
+    OutlinedButton(onClick = { onOpen(Page.GATEWAY) }, modifier = Modifier.fillMaxWidth()) { Text("Connect a personal agent") }
+}
+
+@Composable
+private fun CollectiveScreen() = PageColumn(
+    "Shared project room",
+    "Every contribution keeps its author identity. Private memories are never shared by default."
+) {
+    Panel("Project space", "Room membership, task scope, and human ownership are designed to be explicit.")
+    Panel("Convergence activity", "Golden links and information spheres will reflect real queued, responding, critique, and synthesis events when orchestration is connected.")
+    Panel("Owner decision", "The coordinator can summarize proposals, but unresolved disagreements remain visible.")
+    var prompt by remember { mutableStateOf("") }
+    OutlinedTextField(prompt, { prompt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Message the room") }, minLines = 2)
+    Button(onClick = { prompt = "" }, enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Add local draft") }
+    Text("Preview only: messages are not yet synchronized to a remote project service.", style = MaterialTheme.typography.labelSmall)
+}
+
+@Composable
+private fun AgentsScreen() = PageColumn(
+    "Your agent team",
+    "Select and configure providers. Availability is not implied by the presence of a provider name."
+) {
+    listOf("OpenAI", "Anthropic Claude", "Google Gemini", "xAI Grok", "DeepSeek", "Mistral", "Ollama / local", "Custom OpenAI-compatible").forEach {
+        Panel(it, "Provider adapter connection and credential validation are pending integration.")
+    }
+}
+
+@Composable
+private fun GatewayScreen() = PageColumn(
+    "Personal Agent Gateway",
+    "Use an assistant's existing provider connections through a secure, owner-approved bridge."
+) {
+    Panel("Pair a compatible assistant", "Capability discovery, one-time owner pairing, short-lived scoped tokens, replay protection, and revocation are required.")
+    Panel("Your provider secrets stay there", "Core Nexus must never read or copy API keys from your assistant's environment.")
+    Panel("Compatibility", "Only assistants implementing the published Gateway contract and passing conformance tests can connect.")
+    Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
+}
+
+@Composable
+private fun VoiceScreen() = PageColumn(
+    "Universal voice & video",
+    "Each person speaks naturally; each listener chooses their language and audio/caption preference."
+) {
+    var transcription by remember { mutableStateOf(false) }
+    var translation by remember { mutableStateOf(false) }
+    var synthesis by remember { mutableStateOf(false) }
+    var dubbing by remember { mutableStateOf(false) }
+    Panel("Session consent", "These switches are local UI state only. No microphone or camera is activated in this alpha.")
+    ConsentRow("Transcription", transcription) { transcription = it }
+    ConsentRow("Translation", translation) { translation = it }
+    ConsentRow("Speech synthesis", synthesis) { synthesis = it }
+    ConsentRow("Voice-preserving dubbing (explicit opt-in)", dubbing) { dubbing = it }
+    if (dubbing && !synthesis) Text("Voice-preserving dubbing also requires speech-synthesis consent.", color = MaterialTheme.colorScheme.error)
+    Panel("Per-listener routing", "Translated audio, captions, original audio, speaker attribution, and uncertainty indicators are specified; live media transport is not connected.")
+}
+
+@Composable
+private fun ConsentRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked, onCheckedChange = onChecked)
+    }
+}
+
+@Composable
+private fun SettingsScreen(theme: String, onTheme: (String) -> Unit) = PageColumn(
+    "Appearance & control",
+    "Choose a visual identity. Production accessibility and persistence checks remain release gates."
+) {
+    listOf("Blue Marble", "Red Marble").forEach { choice ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = theme == choice, onClick = { onTheme(choice) })
+            Text(choice)
+        }
+    }
+    Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
+    Panel("Release status", "6.0 development build. External gateways, remote collaboration, and live voice/video are not yet enabled.")
+}
