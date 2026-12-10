@@ -177,7 +177,7 @@ private fun CollectiveScreen() {
             modifier = Modifier.fillMaxWidth()
         ) { Text("Clear local conversation") }
         Text(
-            "Local-only alpha: these messages are stored on this device and are not sent to other participants or a server.",
+            "Local-only alpha: stored on this device, not sent to others, and not encrypted. Do not enter secrets or sensitive information.",
             style = MaterialTheme.typography.labelSmall
         )
     }
