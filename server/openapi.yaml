@@ -1,0 +1,204 @@
+openapi: 3.1.0
+info:
+  title: Core Nexus Collaboration API
+  version: 6.0.0-alpha
+  description: >
+    Contract-first API for authenticated human/agent collaboration.
+    All endpoints require TLS in production. Implementations must enforce
+    owner, project membership, delegation scope, expiry and revocation server-side.
+servers:
+  - url: https://api.example.invalid/v1
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        '200':
+          description: Service health (no secrets or internal topology)
+  /projects:
+    get:
+      responses:
+        '200':
+          description: Projects visible to the authenticated owner
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+                description: {type: string, maxLength: 4000}
+      responses:
+        '201': {description: Project created}
+        '400': {description: Invalid project}
+  /projects/{projectId}/members:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      description: Add a human or agent only after explicit owner authorization.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subjectType, subjectId, role]
+              properties:
+                subjectType: {type: string, enum: [human, agent, gateway]}
+                subjectId: {type: string}
+                role: {type: string, enum: [owner, contributor, observer]}
+      responses:
+        '201': {description: Membership created}
+        '403': {description: Owner authorization or project scope denied}
+  /projects/{projectId}/delegations:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      description: Create a least-privilege, owner-approved, expiring task delegation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Delegation'
+      responses:
+        '201': {description: Delegation created}
+        '403': {description: Not authorized}
+    get:
+      responses:
+        '200': {description: Active and historical delegations visible to owner}
+  /delegations/{delegationId}/revoke:
+    parameters:
+      - in: path
+        name: delegationId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      responses:
+        '204': {description: Revoked; subsequent operations must fail}
+        '404': {description: Not found}
+  /projects/{projectId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      description: Append an attributed human or agent contribution; never overwrite history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content, participantId, kind]
+              properties:
+                content: {type: string, maxLength: 100000}
+                participantId: {type: string}
+                kind: {type: string, enum: [human, agent, coordinator, system]}
+                provenance: {type: object, additionalProperties: true}
+      responses:
+        '201': {description: Message appended}
+        '403': {description: Membership or delegation denied}
+  /gateways/discover:
+    post:
+      description: Validate a user-supplied gateway origin and begin owner-approved pairing. SSRF defenses are mandatory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [origin]
+              properties:
+                origin: {type: string, format: uri}
+                pairingCode: {type: string, maxLength: 128}
+      responses:
+        '200': {description: Sanitized capability document}
+        '400': {description: Invalid origin or pairing}
+  /gateways/{gatewayId}/invocations:
+    parameters:
+      - in: path
+        name: gatewayId
+        required: true
+        schema: {type: string}
+    post:
+      description: Invoke only an owner-approved provider/model within a live scoped grant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, provider, model, purpose, input, delegationGrantId]
+              properties:
+                requestId: {type: string, format: uuid}
+                provider: {type: string}
+                model: {type: string}
+                purpose: {type: string, maxLength: 500}
+                input: {type: string, maxLength: 100000}
+                delegationGrantId: {type: string, format: uuid}
+                maxOutputTokens: {type: integer, minimum: 1, maximum: 8192}
+      responses:
+        '202': {description: Invocation accepted}
+        '401': {description: Authentication failed}
+        '403': {description: Grant scope denied}
+        '409': {description: Replay detected}
+        '429': {description: Rate limited}
+  /voice/sessions:
+    post:
+      description: Create a session with per-participant consent; joining grants no media consent.
+      responses:
+        '201': {description: Session created}
+  /voice/sessions/{sessionId}/consents:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transcription, translation, synthesis, voicePreservingDubbing]
+              properties:
+                transcription: {type: boolean}
+                translation: {type: boolean}
+                synthesis: {type: boolean}
+                voicePreservingDubbing: {type: boolean}
+      responses:
+        '200': {description: Consent updated and audit-recorded}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    projectId:
+      in: path
+      name: projectId
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    Delegation:
+      type: object
+      required: [subjectId, purpose, allowedActions, dataReferences, expiresAt]
+      properties:
+        subjectId: {type: string}
+        purpose: {type: string, maxLength: 500}
+        allowedActions:
+          type: array
+          items: {type: string, enum: [read_selected_context, contribute, critique, invoke_provider]}
+        dataReferences:
+          type: array
+          items: {type: string}
+        providerAllowlist:
+          type: array
+          items: {type: string}
+        expiresAt: {type: string, format: date-time}
