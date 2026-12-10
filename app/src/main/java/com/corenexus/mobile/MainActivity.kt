@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.LocalRoomStore
+import com.corenexus.mobile.model.NexusTheme
 
 private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
@@ -37,13 +39,39 @@ private enum class Page(val label: String) {
     HOME("Home"), ROOM("Collective"), AGENTS("Agents"), GATEWAY("Gateway"), VOICE("Voice"), SETTINGS("Settings")
 }
 
+private const val UI_PREFS = "core_nexus_ui"
+private const val KEY_THEME = "theme_v1"
+
+private fun loadTheme(context: Context): NexusTheme {
+    val saved = context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getString(KEY_THEME, null)
+    return NexusTheme.values().firstOrNull { it.name == saved } ?: NexusTheme.BLUE_MARBLE
+}
+
+private fun saveTheme(context: Context, theme: NexusTheme) {
+    context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit().putString(KEY_THEME, theme.name).apply()
+}
+
+private fun themeColors(theme: NexusTheme): ColorScheme = when (theme) {
+    NexusTheme.BLUE_MARBLE -> lightColorScheme(primary = Color(0xFF1766A5), background = Ice, surface = Color.White)
+    NexusTheme.LIGHT -> lightColorScheme(primary = Color(0xFF374151), background = Color(0xFFF7F7F8), surface = Color.White)
+    NexusTheme.RED_MARBLE -> darkColorScheme(primary = Color(0xFFFF6666), background = Color(0xFF160E14), surface = Color(0xFF251820))
+    NexusTheme.MIDNIGHT -> darkColorScheme(primary = Color(0xFF8AB4FF), background = Color(0xFF0B0F1A), surface = Color(0xFF162036))
+    NexusTheme.FOREST -> darkColorScheme(primary = Color(0xFF7BD389), background = Color(0xFF0E1A12), surface = Color(0xFF17291D))
+    NexusTheme.PURPLE_DREAM -> darkColorScheme(primary = Color(0xFFC39BFF), background = Color(0xFF150F22), surface = Color(0xFF221833))
+}
+
 @Composable
 private fun NexusApp() {
+    val context = LocalContext.current
     var page by remember { mutableStateOf(Page.HOME) }
-    var theme by remember { mutableStateOf("Blue Marble") }
-    val dark = theme == "Red Marble"
-    val scheme = if (dark) darkColorScheme(primary = Color(0xFFFF6666), background = Color(0xFF160E14), surface = Color(0xFF251820))
-                 else lightColorScheme(primary = Color(0xFF1766A5), background = Ice, surface = Color.White)
+    var theme by remember { mutableStateOf(loadTheme(context)) }
+    // rememberSaveable keeps consent switches across rotation; they reset on app restart by design.
+    var transcription by rememberSaveable { mutableStateOf(false) }
+    var translation by rememberSaveable { mutableStateOf(false) }
+    var synthesis by rememberSaveable { mutableStateOf(false) }
+    var dubbing by rememberSaveable { mutableStateOf(false) }
+    val dark = theme.isDark
+    val scheme = themeColors(theme)
     MaterialTheme(colorScheme = scheme) {
         Scaffold(
             bottomBar = {
@@ -67,15 +95,23 @@ private fun NexusApp() {
             }
         ) { padding ->
             Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(if (dark) listOf(Color(0xFF160E14), Color(0xFF35151E)) else listOf(Ice, Color(0xFFD3E8FF)))
+                Brush.verticalGradient(listOf(scheme.background, if (dark) scheme.surface else Color(0xFFD3E8FF)))
             ).padding(padding)) {
                 when (page) {
                     Page.HOME -> HomeScreen(onOpen = { page = it })
                     Page.ROOM -> CollectiveScreen()
                     Page.AGENTS -> AgentsScreen()
                     Page.GATEWAY -> GatewayScreen()
-                    Page.VOICE -> VoiceScreen()
-                    Page.SETTINGS -> SettingsScreen(theme = theme, onTheme = { theme = it })
+                    Page.VOICE -> VoiceScreen(
+                        transcription, { transcription = it },
+                        translation, { translation = it },
+                        synthesis, { synthesis = it },
+                        dubbing, { dubbing = it }
+                    )
+                    Page.SETTINGS -> SettingsScreen(theme = theme, onTheme = {
+                        theme = it
+                        saveTheme(context, it)
+                    })
                 }
             }
         }
@@ -205,19 +241,20 @@ private fun GatewayScreen() = PageColumn(
 }
 
 @Composable
-private fun VoiceScreen() = PageColumn(
+private fun VoiceScreen(
+    transcription: Boolean, onTranscription: (Boolean) -> Unit,
+    translation: Boolean, onTranslation: (Boolean) -> Unit,
+    synthesis: Boolean, onSynthesis: (Boolean) -> Unit,
+    dubbing: Boolean, onDubbing: (Boolean) -> Unit
+) = PageColumn(
     "Universal voice & video",
     "Each person speaks naturally; each listener chooses their language and audio/caption preference."
 ) {
-    var transcription by remember { mutableStateOf(false) }
-    var translation by remember { mutableStateOf(false) }
-    var synthesis by remember { mutableStateOf(false) }
-    var dubbing by remember { mutableStateOf(false) }
     Panel("Session consent", "These switches are local UI state only. No microphone or camera is activated in this alpha.")
-    ConsentRow("Transcription", transcription) { transcription = it }
-    ConsentRow("Translation", translation) { translation = it }
-    ConsentRow("Speech synthesis", synthesis) { synthesis = it }
-    ConsentRow("Voice-preserving dubbing (explicit opt-in)", dubbing) { dubbing = it }
+    ConsentRow("Transcription", transcription, onTranscription)
+    ConsentRow("Translation", translation, onTranslation)
+    ConsentRow("Speech synthesis", synthesis, onSynthesis)
+    ConsentRow("Voice-preserving dubbing (explicit opt-in)", dubbing, onDubbing)
     if (dubbing && !synthesis) Text("Voice-preserving dubbing also requires speech-synthesis consent.", color = MaterialTheme.colorScheme.error)
     Panel("Per-listener routing", "Translated audio, captions, original audio, speaker attribution, and uncertainty indicators are specified; live media transport is not connected.")
 }
@@ -231,14 +268,14 @@ private fun ConsentRow(label: String, checked: Boolean, onChecked: (Boolean) -> 
 }
 
 @Composable
-private fun SettingsScreen(theme: String, onTheme: (String) -> Unit) = PageColumn(
+private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = PageColumn(
     "Appearance & control",
     "Choose a visual identity. Production accessibility and persistence checks remain release gates."
 ) {
-    listOf("Blue Marble", "Red Marble").forEach { choice ->
+    NexusTheme.values().forEach { choice ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = theme == choice, onClick = { onTheme(choice) })
-            Text(choice)
+            Text(choice.label)
         }
     }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
