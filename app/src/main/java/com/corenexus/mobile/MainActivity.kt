@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.GatewayClient
 import com.corenexus.mobile.data.GatewayDiscovery
 import com.corenexus.mobile.data.GatewayConnectionStore
+import com.corenexus.mobile.data.GatewayRosterInvoker
 import com.corenexus.mobile.data.SavedGatewayConnection
 import com.corenexus.mobile.data.gatewayTokenKey
 import com.corenexus.mobile.data.SecretVault
@@ -188,9 +189,18 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
 
 @Composable
 private fun CollectiveScreen(runtime: RoomRuntime) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messages = remember { mutableStateListOf<String>().apply { addAll(runtime.messages.loadMessages()) } }
     val events = remember { mutableStateListOf<String>() }
+    val savedGatewayConnections = remember(context) { GatewayConnectionStore(context).load() }
+    val authorizedGatewayConnections = savedGatewayConnections.filter {
+        it.grantId.isNotBlank() && it.projectId.isNotBlank() && it.purpose.isNotBlank()
+    }
+    val activeGatewayScope = authorizedGatewayConnections.firstOrNull()
+    val matchingGatewayCount = if (activeGatewayScope == null) 0 else authorizedGatewayConnections.count {
+        it.projectId == activeGatewayScope.projectId && it.purpose == activeGatewayScope.purpose
+    }
     var prompt by remember { mutableStateOf("") }
     var critique by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
@@ -199,9 +209,9 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
 
     PageColumn(
         "Shared project room",
-        "This panel runs on the device with the fake provider. Replies are labeled. Nothing is uploaded."
+        "Run the on-device panel and invite owner-approved personal agents connected through the Universal Gateway."
     ) {
-        Panel("Convergence", "Phase: ${phase.name}. Events appear only when a panel actually runs.")
+        Panel("Convergence", "Phase: ${phase.name}. Local and connected-agent contributions are attributed.")
         if (events.isEmpty()) {
             Text("No orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -226,7 +236,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             enabled = !running
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Include critique", modifier = Modifier.weight(1f))
+            Text("Include critique in local panel", modifier = Modifier.weight(1f))
             Switch(checked = critique, onCheckedChange = { critique = it }, enabled = !running)
         }
         Button(
@@ -253,10 +263,61 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             },
             enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (running) "Running panel..." else "Run local panel") }
+        ) { Text(if (running) "Running local panel..." else "Run local panel") }
+
+        HorizontalDivider()
+        Text("Personal agents", fontWeight = FontWeight.Bold)
+        if (activeGatewayScope == null) {
+            Text("No saved personal-agent task grants yet. Connect agents and create or register grants on the Gateway page.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Panel(
+                "Authorized project scope",
+                "Project: ${activeGatewayScope.projectId}\nTask: ${activeGatewayScope.purpose}\nMatching agents: ${matchingGatewayCount}\nOther grants for different scopes will not be called."
+            )
+        }
+        Button(
+            onClick = {
+                val asked = prompt.trim()
+                val scopeGrant = activeGatewayScope
+                running = true
+                error = null
+                scope.launch {
+                    try {
+                        val results = GatewayRosterInvoker(context).invokeAll(
+                            asked,
+                            scopeGrant?.projectId.orEmpty(),
+                            scopeGrant?.purpose.orEmpty()
+                        )
+                        results.forEach { contribution ->
+                            val content = if (contribution.status == "ok") contribution.output
+                                else "${contribution.status.uppercase()}: ${contribution.output}"
+                            runtime.messages.appendMessage(contribution.displayName, content)
+                        }
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                        events.clear()
+                        events.addAll(results.map { "${it.displayName}: ${it.status}" })
+                        phase = ConvergencePhase.COMPLETE
+                        prompt = ""
+                        val completed = results.count { it.status == "ok" }
+                        val skipped = results.count { it.status == "skipped" }
+                        val failed = results.count { it.status == "error" }
+                        error = "Personal-agent round complete: $completed succeeded, $failed failed, $skipped skipped."
+                    } catch (err: Exception) {
+                        error = err.message ?: "Personal-agent round failed"
+                        phase = ConvergencePhase.ERROR
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = activeGatewayScope != null && matchingGatewayCount > 0 && prompt.isNotBlank() && !running,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (running) "Personal agents responding..." else "Invite authorized personal agents") }
+
         Text("Owner decision", fontWeight = FontWeight.Bold)
         Text(
-            "Accept, revise, or reject. This stays on the phone. It does not call a model or change a server.",
+            "Accept, revise, or reject. The human owner retains final decision authority.",
             style = MaterialTheme.typography.bodySmall
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,7 +345,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             modifier = Modifier.fillMaxWidth()
         ) { Text("Clear local conversation") }
         Text(
-            "Local-only alpha: stored on this device, not encrypted, not shared. Do not enter secrets.",
+            "Alpha privacy boundary: only the current prompt is sent to each agent under its own project/task grant. Room history is stored locally in unencrypted app preferences; do not enter secrets. Hosted remote rooms and participant synchronization are not yet connected.",
             style = MaterialTheme.typography.labelSmall
         )
     }
