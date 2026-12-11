@@ -1,5 +1,7 @@
 import http from "node:http";
-import { createHash, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const equalSecret = (a, b) => {
@@ -52,6 +54,8 @@ export function createGatewayServer({
   maxBodyBytes = 128 * 1024,
   requireHttps = true,
   trustedProxy = false,
+  stateFile = null,
+  stateKey = null,
   now = () => Date.now()
 }) {
   if (!validText(displayName, 120)) throw new Error("displayName is required");
@@ -67,11 +71,55 @@ export function createGatewayServer({
   const rateWindows = new Map();
   const pairingAttempts = new Map();
   let pairingUsed = false;
+  let stableGatewayId = gatewayId;
   const activeInvocations = new Map();
   const audit = [];
+  if (stateFile && (!validText(stateKey, 64) || !/^[a-f0-9]{64}$/i.test(stateKey))) throw new Error("stateKey must be a 32-byte hexadecimal key when stateFile is enabled");
+  if (!stateFile && stateKey) throw new Error("stateKey requires stateFile");
+  const stateKeyBytes = stateFile ? Buffer.from(stateKey, "hex") : null;
+  const persist = () => {
+    if (!stateFile) return;
+    const plaintext = Buffer.from(JSON.stringify({
+      version: 1, gatewayId: stableGatewayId, pairingUsed,
+      connections: [...connections.entries()], grants: [...grants.entries()],
+      usedRequests: [...usedRequests.entries()], rateWindows: [...rateWindows.entries()], audit
+    }));
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", stateKeyBytes, iv);
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const envelope = JSON.stringify({ version: 1, iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), ciphertext: ciphertext.toString("base64") });
+    const directory = dirname(stateFile);
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const temporary = stateFile + ".tmp-" + process.pid;
+    writeFileSync(temporary, envelope, { mode: 0o600 });
+    chmodSync(temporary, 0o600);
+    renameSync(temporary, stateFile);
+    chmodSync(stateFile, 0o600);
+  };
+  if (stateFile && existsSync(stateFile)) {
+    try {
+      const envelope = JSON.parse(readFileSync(stateFile, "utf8"));
+      if (envelope.version !== 1) throw new Error("Unsupported encrypted gateway state version");
+      const decipher = createDecipheriv("aes-256-gcm", stateKeyBytes, Buffer.from(envelope.iv, "base64"));
+      decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+      const plaintext = Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, "base64")), decipher.final()]);
+      const state = JSON.parse(plaintext.toString("utf8"));
+      if (state.version !== 1) throw new Error("Unsupported gateway state version");
+      stableGatewayId = state.gatewayId || stableGatewayId;
+      pairingUsed = Boolean(state.pairingUsed);
+      for (const [key, value] of state.connections ?? []) connections.set(key, value);
+      for (const [key, value] of state.grants ?? []) grants.set(key, value);
+      for (const [key, value] of state.usedRequests ?? []) usedRequests.set(key, value);
+      for (const [key, value] of state.rateWindows ?? []) rateWindows.set(key, value);
+      audit.push(...(state.audit ?? []).slice(-1000));
+    } catch {
+      throw new Error("Could not decrypt or parse gateway state. Verify NEXUS_STATE_KEY; state was not reset.");
+    }
+  }
   const addAudit = (event) => {
     audit.push({ at: new Date(now()).toISOString(), ...event });
     if (audit.length > 1000) audit.shift();
+    persist();
   };
   const fail = (res, status, code, message) => json(res, status, { error: { code, message } });
   const authenticateOwner = (req) => equalSecret(sha256(bearer(req)), ownerHash);
@@ -115,11 +163,11 @@ export function createGatewayServer({
     try {
       if (!checkTransport(req)) return fail(res, 426, "HTTPS_REQUIRED", "Use HTTPS for remote gateway connections.");
       const url = new URL(req.url ?? "/", "http://gateway.local");
-      if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { status: "ok" });
+      if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { status: "ok", persistence: stateFile ? "encrypted-file" : "memory" });
       if (req.method === "GET" && url.pathname === "/.well-known/personal-agent-gateway") {
         return json(res, 200, {
           contractVersion: "1.0",
-          gatewayId,
+          gatewayId: stableGatewayId,
           displayName,
           capabilities: ["agent.invoke", "provider.invoke"],
           agentCapabilities,
@@ -226,6 +274,7 @@ export function createGatewayServer({
         if (usedRequests.has(replayKey)) return fail(res, 409, "REPLAY_DETECTED", "This request identifier has already been used.");
         usedRequests.set(replayKey, now());
         grant.invocationCount += 1;
+        persist();
 
         const invocationId = randomUUID();
         const controller = new AbortController();
@@ -241,7 +290,7 @@ export function createGatewayServer({
           if (typeof result !== "string" || result.length === 0) return fail(res, 502, "AGENT_EMPTY_RESPONSE", "Agent returned no text response.");
           if (result.length > grant.maxOutputChars) return fail(res, 502, "OUTPUT_LIMIT", "Agent response exceeded the approved output limit.");
           addAudit({ event: "invocation.completed", invocationId, grantId: grant.grantId, projectId: grant.projectId, outputChars: result.length });
-          return json(res, 200, { invocationId, gatewayId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
+          return json(res, 200, { invocationId, gatewayId: stableGatewayId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
         } catch {
           if (grant.revokedAt || connection.revokedAt) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked during the invocation.");
           addAudit({ event: "invocation.failed", invocationId, grantId: grant.grantId, projectId: grant.projectId });
