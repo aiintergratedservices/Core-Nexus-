@@ -36,7 +36,7 @@ fun KeyVaultPanel() {
     Column(Modifier.fillMaxWidth()) {
         Text("Provider key", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Optional. Encrypted with Android Keystore. This screen does not call OpenAI.",
+            "Optional direct-provider fallback. Encrypted with Android Keystore. Used only when you explicitly choose OpenAI in Collective. Prefer a connected personal gateway to avoid duplicate keys.",
             style = MaterialTheme.typography.bodySmall
         )
         Text(status, style = MaterialTheme.typography.bodyMedium)
