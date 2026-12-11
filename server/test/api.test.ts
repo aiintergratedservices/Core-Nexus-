@@ -169,6 +169,37 @@ test("RLS denials are returned as a sanitized forbidden response", async () => {
   assert.equal(JSON.stringify(state.body).includes("internal RLS details"), false);
 });
 
+test("delegation revocation uses the audited owner-or-project-owner database function", async () => {
+  const calls: string[] = [];
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push(name + ":" + String(args?.p_delegation_id ?? ""));
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "revoke_core_nexus_delegation") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+        throw new Error("Unexpected RPC");
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request(
+    "POST",
+    "/api/v1/delegations/33333333-3333-4333-8333-333333333333/revoke",
+    { authorization: "Bearer user-jwt" }
+  ), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, {
+    delegation: {
+      id: "33333333-3333-4333-8333-333333333333",
+      revoked_at: (state.body as any).delegation.revoked_at
+    },
+    revoked: true
+  });
+  assert.ok(calls.includes("revoke_core_nexus_delegation:33333333-3333-4333-8333-333333333333"));
+});
+
 test("agent invitations require an explicit owner-selected external subject", async () => {
   const rpcCalls: string[] = [];
   const fakeClient = {
