@@ -45,6 +45,43 @@ test("project validation bounds name and description", () => {
   assert.equal(validateCreateProject({ name: "Alpha", description: "x".repeat(4001) }), null);
 });
 
+test("project members can list active shared voice sessions", async () => {
+  const rows = [{
+    id: "55555555-5555-4555-8555-555555555555",
+    project_id: "44444444-4444-4444-8444-444444444444",
+    created_at: "2026-12-11T00:00:00.000Z",
+    ended_at: null
+  }];
+  const query: any = {
+    select: () => query,
+    eq: () => query,
+    is: () => query,
+    order: async () => ({ data: rows, error: null })
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        throw new Error("Unexpected RPC");
+      },
+      from: (table: string) => {
+        assert.equal(table, "voice_sessions");
+        return query;
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request(
+    "GET",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/voice-sessions",
+    { authorization: "Bearer user-jwt" }
+  ), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { sessions: rows });
+});
+
 test("voice consent requires explicit booleans and separate dubbing consent", () => {
   assert.equal(validateVoiceConsent({
     transcription: true, translation: true, synthesis: false, voicePreservingDubbing: true
