@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createGatewayServer } from "../src/server.mjs";
 
@@ -22,6 +25,7 @@ async function fixture(t) {
   const gateway = createGatewayServer({
     displayName: "Test Personal Agent",
     supportedProviders: ["*"],
+    agentCapabilities: ["general-assistant", "research"],
     agent: { invoke: async (request) => { calls.push(request); return `handled by ${request.provider}/${request.model}: ${request.input}`; } },
     ownerToken: OWNER,
     pairingCode: PAIR,
@@ -54,9 +58,68 @@ test("discovery is public and exposes no credential material", async (t) => {
   assert.equal(response.status, 200);
   const doc = await response.json();
   assert.equal(doc.contractVersion, "1.0");
-  assert.deepEqual(doc.capabilities, ["provider.invoke"]);
+  assert.deepEqual(doc.capabilities, ["agent.invoke", "provider.invoke"]);
+  assert.deepEqual(doc.agentCapabilities, ["general-assistant", "research"]);
   assert.equal(JSON.stringify(doc).includes(OWNER), false);
   assert.equal(JSON.stringify(doc).includes(PAIR), false);
+});
+
+test("owner overview is authenticated and exposes lifecycle metadata without credentials or prompt content", async (t) => {
+  const { request, paired, grant } = await fixture(t);
+  const denied = await request("/v1/owner/overview");
+  assert.equal(denied.status, 401);
+  const response = await request("/v1/owner/overview", { token: OWNER });
+  assert.equal(response.status, 200);
+  const overview = await response.json();
+  assert.equal(overview.connections.length, 1);
+  assert.equal(overview.connections[0].connectionId, paired.connectionId);
+  assert.equal(overview.connections[0].active, true);
+  assert.equal(overview.grants.length, 1);
+  assert.equal(overview.grants[0].grantId, grant.grantId);
+  assert.equal(overview.grants[0].projectId, "project-123");
+  assert.equal(overview.grants[0].active, true);
+  const serialized = JSON.stringify(overview);
+  assert.equal(serialized.includes(paired.accessToken), false);
+  assert.equal(serialized.includes(OWNER), false);
+  assert.equal(serialized.includes(PAIR), false);
+  assert.equal(serialized.includes("raw prompt"), false);
+});
+
+test("provider invocation is not advertised or grantable unless the gateway declares provider support", async (t) => {
+  const gateway = createGatewayServer({
+    displayName: "Agent-only Gateway",
+    agentCapabilities: ["general-assistant"],
+    agent: { invoke: async () => "agent-only response" },
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => gateway.close());
+  const origin = `http://127.0.0.1:${gateway.server.address().port}`;
+  const request = (path, { method = "GET", token, body } = {}) => fetch(origin + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const discovery = await request("/.well-known/personal-agent-gateway");
+  assert.deepEqual((await discovery.json()).capabilities, ["agent.invoke"]);
+  const pairedResponse = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  const paired = await pairedResponse.json();
+  const grant = await request("/v1/grants", {
+    method: "POST",
+    token: OWNER,
+    body: {
+      connectionId: paired.connectionId,
+      projectId: "project-123",
+      purpose: "Use only the native agent capability",
+      allowedProviders: ["unadvertised-provider"],
+      allowedModels: ["any-model"],
+      expiresAt: new Date(Date.now() + 60_000).toISOString()
+    }
+  });
+  assert.equal(grant.status, 400);
+  assert.equal((await grant.json()).error.code, "INVALID_GRANT");
 });
 
 test("any provider-neutral agent adapter can receive an explicitly granted invocation", async (t) => {
@@ -222,4 +285,155 @@ test("owner can revoke a paired connection", async (t) => {
     }
   });
   assert.equal(attempt.status, 401);
+});
+
+test("a personal agent can be invoked by capability without a provider brand or model", async (t) => {
+  const { request, paired, calls } = await fixture(t);
+  const grantResponse = await request("/v1/grants", {
+    method: "POST", token: OWNER,
+    body: {
+      connectionId: paired.connectionId,
+      projectId: "project-123",
+      purpose: "Research the selected topic",
+      allowedCapabilities: ["research"],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      maxInvocations: 5
+    }
+  });
+  assert.equal(grantResponse.status, 201);
+  const grant = await grantResponse.json();
+  const response = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(),
+      grantId: grant.grantId, projectId: "project-123",
+      purpose: "Research the selected topic", capability: "research",
+      input: "Research this one selected topic."
+    }
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.capability, "research");
+  assert.equal(result.provider, null);
+  assert.equal(result.model, null);
+  assert.equal(calls[0].capability, "research");
+  assert.equal(calls[0].provider, null);
+});
+
+test("encrypted persistence survives restart without storing bearer or owner secrets in plaintext", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nexus-gateway-state-"));
+  const stateFile = join(directory, "gateway-state.enc");
+  const stateKey = "a".repeat(64);
+  let gateway = createGatewayServer({
+    displayName: "Persistent Test Agent",
+    agent: { invoke: async ({ input }) => `persisted agent: ${input}` },
+    supportedProviders: ["*"],
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    stateFile,
+    stateKey,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  const firstOrigin = `http://127.0.0.1:${gateway.server.address().port}`;
+  const firstRequest = (path, { method = "GET", token, body } = {}) => fetch(firstOrigin + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const pairedResponse = await firstRequest("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  const paired = await pairedResponse.json();
+  const grantResponse = await firstRequest("/v1/grants", { method: "POST", token: OWNER, body: baseGrant(paired.connectionId) });
+  const grant = await grantResponse.json();
+  const originalDiscovery = await firstRequest("/.well-known/personal-agent-gateway");
+  const originalGatewayId = (await originalDiscovery.json()).gatewayId;
+  await gateway.close();
+
+  const encryptedFile = readFileSync(stateFile, "utf8");
+  assert.equal(encryptedFile.includes(OWNER), false);
+  assert.equal(encryptedFile.includes(PAIR), false);
+  assert.equal(encryptedFile.includes(paired.accessToken), false);
+  assert.equal((statSync(stateFile).mode & 0o777), 0o600);
+
+  gateway = createGatewayServer({
+    displayName: "Persistent Test Agent",
+    agent: { invoke: async ({ input }) => `persisted agent: ${input}` },
+    supportedProviders: ["*"],
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    stateFile,
+    stateKey,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await gateway.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const secondOrigin = `http://127.0.0.1:${gateway.server.address().port}`;
+  const secondRequest = (path, { method = "GET", token, body } = {}) => fetch(secondOrigin + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const discovery = await secondRequest("/.well-known/personal-agent-gateway");
+  assert.equal((await discovery.json()).gatewayId, originalGatewayId);
+  const reusedPairing = await secondRequest("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  assert.equal(reusedPairing.status, 409);
+  const invocation = await secondRequest("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId,
+      projectId: "project-123", purpose: "Review the selected design brief",
+      provider: "custom-provider", model: "local-model", input: "selected task context"
+    }
+  });
+  assert.equal(invocation.status, 200);
+  assert.equal((await invocation.json()).output, "persisted agent: selected task context");
+});
+
+test("generic HTTP adapter maps an agent-native task without vendor assumptions", async (t) => {
+  const previousEndpoint = process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+  const previousToken = process.env.NEXUS_AGENT_HTTP_TOKEN;
+  t.after(() => {
+    if (previousEndpoint === undefined) delete process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+    else process.env.NEXUS_AGENT_HTTP_ENDPOINT = previousEndpoint;
+    if (previousToken === undefined) delete process.env.NEXUS_AGENT_HTTP_TOKEN;
+    else process.env.NEXUS_AGENT_HTTP_TOKEN = previousToken;
+  });
+  process.env.NEXUS_AGENT_HTTP_ENDPOINT = "http://127.0.0.1:9000/task";
+  process.env.NEXUS_AGENT_HTTP_TOKEN = "local-agent-token";
+  const bridge = await import("../examples/http-agent-adapter.mjs?test=" + randomUUID());
+  let sentBody;
+  const fetchMock = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), "http://127.0.0.1:9000/task");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.authorization, "Bearer local-agent-token");
+    sentBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({ output: "Independent agent response" }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  });
+  const output = await bridge.invoke({
+    invocationId: "invocation-123", capability: "research", provider: null, model: null,
+    input: "Only this project task", purpose: "Research this project", projectId: "project-123",
+    signal: new AbortController().signal
+  });
+  assert.equal(output, "Independent agent response");
+  assert.equal(sentBody.capability, "research");
+  assert.equal(sentBody.prompt, "Only this project task");
+  assert.equal(sentBody.projectId, "project-123");
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test("generic HTTP adapter rejects insecure remote endpoints and URL credentials", async (t) => {
+  const previousEndpoint = process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+  t.after(() => {
+    if (previousEndpoint === undefined) delete process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+    else process.env.NEXUS_AGENT_HTTP_ENDPOINT = previousEndpoint;
+  });
+  process.env.NEXUS_AGENT_HTTP_ENDPOINT = "http://agent.example.com/task";
+  await assert.rejects(import("../examples/http-agent-adapter.mjs?test=" + randomUUID()), /must use HTTPS/);
+  process.env.NEXUS_AGENT_HTTP_ENDPOINT = "https://user:password@agent.example.com/task";
+  await assert.rejects(import("../examples/http-agent-adapter.mjs?test=" + randomUUID()), /must not contain credentials/);
 });
