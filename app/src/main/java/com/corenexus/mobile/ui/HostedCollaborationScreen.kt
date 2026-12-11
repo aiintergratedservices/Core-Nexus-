@@ -36,6 +36,7 @@ import com.corenexus.mobile.data.HostedApiClient
 import com.corenexus.mobile.data.HostedAuthRepository
 import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedMessage
+import com.corenexus.mobile.data.HostedDelegation
 import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
@@ -44,6 +45,8 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 @Composable
 fun HostedCollaborationScreen() {
@@ -89,6 +92,8 @@ fun HostedCollaborationScreen() {
     val invitations = remember { mutableStateListOf<HostedInvitation>() }
     val roomMessages = remember { mutableStateListOf<HostedMessage>() }
     val roomMembers = remember { mutableStateListOf<HostedMember>() }
+    val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
+    var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
     var selectedProjectId by rememberSaveable { mutableStateOf("") }
     var roomDraft by rememberSaveable { mutableStateOf("") }
@@ -123,6 +128,7 @@ fun HostedCollaborationScreen() {
         if (projectId.isBlank()) {
             roomMessages.clear()
             roomMembers.clear()
+            roomDelegations.clear()
             return
         }
         try {
@@ -130,6 +136,8 @@ fun HostedCollaborationScreen() {
             roomMessages.addAll(client.listMessages(projectId))
             roomMembers.clear()
             roomMembers.addAll(client.listMembers(projectId))
+            roomDelegations.clear()
+            roomDelegations.addAll(client.listDelegations(projectId))
             error = null
         } catch (e: Exception) {
             error = e.message?.take(240) ?: "Could not load the hosted room."
@@ -357,6 +365,86 @@ fun HostedCollaborationScreen() {
                                 minLines = 2,
                                 enabled = !busy
                             )
+                            val agentMembers = roomMembers.filter { it.subjectType == "agent" || it.subjectType == "gateway" }
+                            if (agentMembers.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Owner-approved agent permissions", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "An agent's own account owner must approve its project-scoped contribution grant. This button succeeds only when you are signed in as that agent owner.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                OutlinedTextField(
+                                    value = delegationPurpose,
+                                    onValueChange = { delegationPurpose = it.take(500) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Purpose of agent access") },
+                                    enabled = !busy
+                                )
+                                agentMembers.forEach { member ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("${member.displayName} · ${member.subjectType}", style = MaterialTheme.typography.labelMedium)
+                                        OutlinedButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    busy = true; error = null
+                                                    try {
+                                                        val expiry = Instant.now().plus(7, ChronoUnit.DAYS).toString()
+                                                        api.createDelegation(
+                                                            selectedProjectId,
+                                                            member.participantId,
+                                                            delegationPurpose,
+                                                            listOf("contribute"),
+                                                            listOf("selected-project-context"),
+                                                            expiry
+                                                        )
+                                                        refreshRoom()
+                                                        status = "Seven-day contribution grant approved for ${member.displayName}."
+                                                    } catch (e: Exception) {
+                                                        error = e.message?.take(240)
+                                                            ?: "Only the agent's own owner can approve this delegation."
+                                                    } finally { busy = false }
+                                                }
+                                            },
+                                            enabled = !busy && delegationPurpose.isNotBlank(),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Approve 7-day contribution access") }
+                                    }
+                                }
+                            }
+                            if (roomDelegations.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Active and revoked agent grants", style = MaterialTheme.typography.titleSmall)
+                                roomDelegations.forEach { delegation ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(delegation.purpose, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "Actions: ${delegation.allowedActions.joinToString()} · Expires: ${delegation.expiresAt}",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (delegation.revokedAt == null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true; error = null
+                                                        try {
+                                                            api.revokeDelegation(delegation.id)
+                                                            refreshRoom()
+                                                            status = "Agent delegation revoked."
+                                                        } catch (e: Exception) {
+                                                            error = e.message?.take(240) ?: "Could not revoke delegation."
+                                                        } finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Revoke agent access") }
+                                        } else {
+                                            Text("Revoked", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
                             Button(
                                 onClick = {
                                     val participant = currentParticipant
