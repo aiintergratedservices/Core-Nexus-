@@ -3,7 +3,6 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
 SELECT public.ensure_core_nexus_owner() AS owner_a \gset
-SELECT auth.uid() AS auth_subject, nexus_private.current_owner_id() AS resolved_owner, :'owner_a'::uuid AS expected_owner;
 INSERT INTO public.projects(owner_id, name) VALUES (:'owner_a', 'Shared project') RETURNING id AS shared_project \gset
 INSERT INTO public.projects(owner_id, name) VALUES (:'owner_a', 'Private project') RETURNING id AS private_project \gset
 INSERT INTO public.participants(owner_id, subject_type, external_subject, display_name)
