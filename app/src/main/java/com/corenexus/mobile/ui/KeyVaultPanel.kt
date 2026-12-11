@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.corenexus.mobile.data.ProviderRegistry
 import com.corenexus.mobile.data.SecretVault
 
@@ -34,7 +36,7 @@ fun KeyVaultPanel() {
     Column(Modifier.fillMaxWidth()) {
         Text("Provider key", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Optional. Stored with Android Keystore encryption. This screen does not call the provider.",
+            "Optional. Encrypted with Android Keystore. This screen does not call OpenAI.",
             style = MaterialTheme.typography.bodySmall
         )
         Text(status, style = MaterialTheme.typography.bodyMedium)
@@ -43,7 +45,8 @@ fun KeyVaultPanel() {
             onValueChange = { draft = it.take(256) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("OpenAI API key") },
-            singleLine = true
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation()
         )
         Button(
             onClick = {
@@ -52,9 +55,10 @@ fun KeyVaultPanel() {
                 status = if (vault.get(ProviderRegistry.OPENAI_KEY_ID).isNullOrBlank()) "OpenAI key: not saved"
                 else "OpenAI key: saved on this device"
             },
+            enabled = draft.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Save key on this device") }
-        Button(
+        OutlinedButton(
             onClick = {
                 vault.remove(ProviderRegistry.OPENAI_KEY_ID)
                 draft = ""

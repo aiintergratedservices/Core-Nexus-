@@ -1,41 +1,48 @@
-# Session handoff — 2026-12-10
+# Session handoff — 2026-12-10 (later pass)
 
 Repo: https://github.com/aiintergratedservices/Core-Nexus-
 Branch to continue: `main`
 Package: `com.corenexus.mobile`
+Debug versionCode: 62
 
-## What a new agent should trust
+## Pickup
 
-Read this file, then `README.md` and `docs/6.0-ROADMAP.md`. Do not treat the UI copy as a claim that live providers, shared rooms, or voice transport work.
+Read this file, then `README.md` and `docs/6.0-ROADMAP.md`. Do not treat UI copy as proof that shared rooms, the gateway, or voice transport work.
 
-## Working
+## Working on device
 
 - Compose shell: Home, Collective, Agents, Gateway, Voice, Settings.
-- Theme persistence for all six `NexusTheme` values.
-- Voice consent switches are UI only. No microphone or camera permission.
-- `LocalRoomStore` keeps attributed messages on device (`messages_v2`), with a legacy string reader.
-- `SecretVault` is Android Keystore AES-GCM. Settings can save or remove an OpenAI key. Saving a key does not call OpenAI.
-- `Orchestrator.runPanel` runs enabled agents whose kind has a `ProviderAdapter`. Only `fake` is registered. Convergence events come from that run.
-- `AiProvider` clients exist for OpenAI-compatible HTTP, Anthropic, and Gemini. They require HTTPS, cap prompt and response size, and redact keys from error text. The room screen does not call them.
-- GitHub Actions workflow `.github/workflows/android-debug-apk.yml` builds a debug APK on pushes to `main` and `release/6.0.0-alpha` when app or gradle files change. Artifact name: `core-nexus-6.0.0-alpha-debug`.
+- Six themes, persisted.
+- Voice switches are consent UI only. No mic or camera permission is declared.
+- Collective runs `Orchestrator.runPanel` through `RoomRuntime` using the fake provider only. Replies, critique, synthesis, and a decision brief are stored in `LocalRoomStore`.
+- After a panel, the owner can record Accept, Revise, or Reject. That line is attributed to Owner. It is not an automated action.
+- `DecisionBrief.format` is covered by `DecisionBriefTest`.
+- Settings includes `KeyVaultPanel` for an OpenAI key in `SecretVault`. Saving a key does not call the network. The room panel does not read that key.
+- `AiProvider` clients for OpenAI-compatible HTTP, Anthropic, and Gemini exist and are not invoked by the room screen.
+- INTERNET permission is in the manifest for those clients.
 
 ## Not done
 
-- No account, no server runtime. `server/openapi.yaml` and `server/db/schema.sql` are contracts only.
-- No gateway pairing.
-- Cloud agent toggles are disabled on purpose.
-- No instrumentation tests. JVM tests live in `app/src/test/.../OrchestratorTest.kt` and target `PanelOrchestrator`, which still exists beside `Orchestrator`.
-- CI cancels older `main` runs in the same concurrency group. Only a green run's artifact is installable.
+- No accounts, no server process. `server/` is a contract only.
+- No gateway pairing, no live voice.
+- Cloud roster toggles stay off on purpose.
+- `PanelOrchestrator` is a duplicate of the panel path. Tests still target it. Next agent should move `OrchestratorTest` onto `Orchestrator` and delete `PanelOrchestrator`.
+- A saved OpenAI key is not yet used by an explicit "ask OpenAI" button.
 
 ## Do not repeat
 
-- Never commit `MainActivity.kt` as a placeholder or partial file. A bad push on 2026-12-10 wiped the activity; it was restored the same day.
-- Do not silently route unknown provider kinds to the fake adapter.
-- Do not log API keys or put them in room messages.
+- Never replace `MainActivity.kt` with a placeholder or a partial file.
+- Do not route unknown provider kinds to the fake adapter.
+- Do not log API keys or write them into room messages.
+- Do not claim a market-ready product. This is a 6.0 alpha.
 
-## Suggested next build
+## APK
 
-1. Confirm a green Actions artifact installs on a phone.
-2. Add one explicit Run with saved OpenAI key action that uses `SecretVault` plus `ProviderClient` and writes an attributed message. Keep the fake panel as the offline default.
-3. Point `OrchestratorTest` at `Orchestrator` or delete the duplicate `PanelOrchestrator` after tests move.
-4. Add a unit test that a blank key is rejected and that error text does not contain the key.
+GitHub Actions workflow `.github/workflows/android-debug-apk.yml` builds on `main`. Artifact name: `core-nexus-6.0.0-alpha-debug`. Install only a green run. Sideload the debug package `com.corenexus.mobile.debug`.
+
+## Next build, in order
+
+1. Confirm the versionCode 62 artifact installs.
+2. Add one explicit button that calls `ProviderClient` with the vault key and writes an attributed message. Keep the fake panel as the offline path.
+3. Collapse `PanelOrchestrator` into `Orchestrator`.
+4. Add a unit test that error text from `ProviderHttpGuard.sanitizeMessage` does not contain the key.
