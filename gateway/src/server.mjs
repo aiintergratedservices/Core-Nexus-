@@ -159,7 +159,7 @@ export function createGatewayServer({
         return json(res, 200, { grantId: grant.grantId, revoked: true });
       }
 
-      const connectionRevokeMatch = url.pathname.match(/^\\/v1\\/connections\\/([0-9a-f-]+)\\/revoke$/i);
+      const connectionRevokeMatch = url.pathname.match(/^\/v1\/connections\/([0-9a-f-]+)\/revoke$/i);
       if (req.method === "POST" && connectionRevokeMatch) {
         if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
         const connection = [...connections.values()].find((item) => item.connectionId === connectionRevokeMatch[1]);
