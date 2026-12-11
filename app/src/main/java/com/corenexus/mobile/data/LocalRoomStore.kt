@@ -8,7 +8,7 @@ data class RoomMessage(val sender: String, val content: String)
 
 /**
  * Device-local room history. Not encrypted, not synchronized. Never store keys or secrets here.
- * Stores attributed entries as JSON. Alpha-1 string history is migrated on read as the local user.
+ * Supports attributed entries (v2) and migrates alpha-1 string lists on read.
  */
 class LocalRoomStore(context: Context) {
     private val prefs = context.getSharedPreferences("core_nexus_local_room", Context.MODE_PRIVATE)
@@ -26,19 +26,34 @@ class LocalRoomStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    /** Compatibility for screens that still expect a flat string list. */
+    fun loadMessages(): List<String> = messages().map { msg ->
+        if (msg.sender == LOCAL_SENDER) msg.content else "${msg.sender}: ${msg.content}"
+    }
+
     fun appendMessage(sender: String, content: String): List<RoomMessage> {
         val body = content.trim().take(MAX_CONTENT_CHARS)
         if (body.isEmpty()) return messages()
         val label = sender.trim().take(MAX_SENDER_CHARS).ifEmpty { "Unknown" }
         val updated = (messages() + RoomMessage(label, body)).takeLast(MAX_MESSAGES)
-        val arr = JSONArray()
-        updated.forEach { arr.put(JSONObject().put("sender", it.sender).put("content", it.content)) }
-        prefs.edit().putString(KEY_MESSAGES_V2, arr.toString()).apply()
+        persist(updated)
         return updated
+    }
+
+    /** Compatibility for flat string appends used by the local panel runtime. */
+    fun appendMessage(message: String): List<String> {
+        appendMessage(LOCAL_SENDER, message)
+        return loadMessages()
     }
 
     fun clear() {
         prefs.edit().remove(KEY_MESSAGES_V2).remove(KEY_MESSAGES_V1).apply()
+    }
+
+    private fun persist(updated: List<RoomMessage>) {
+        val arr = JSONArray()
+        updated.forEach { arr.put(JSONObject().put("sender", it.sender).put("content", it.content)) }
+        prefs.edit().putString(KEY_MESSAGES_V2, arr.toString()).apply()
     }
 
     private fun parse(raw: String): List<RoomMessage> {
