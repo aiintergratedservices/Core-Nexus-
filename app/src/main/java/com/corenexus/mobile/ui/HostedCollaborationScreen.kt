@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.HostedApiClient
 import com.corenexus.mobile.data.HostedAuthRepository
 import com.corenexus.mobile.data.HostedInvitation
+import com.corenexus.mobile.data.HostedMessage
+import com.corenexus.mobile.data.HostedMember
+import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
 import com.corenexus.mobile.data.HostedSupabase
 import io.github.jan.supabase.auth.auth
@@ -83,15 +86,28 @@ fun HostedCollaborationScreen() {
     var status by remember { mutableStateOf<String?>(null) }
     val projects = remember { mutableStateListOf<HostedProject>() }
     val invitations = remember { mutableStateListOf<HostedInvitation>() }
+    val roomMessages = remember { mutableStateListOf<HostedMessage>() }
+    val roomMembers = remember { mutableStateListOf<HostedMember>() }
+    var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
+    var selectedProjectId by rememberSaveable { mutableStateOf("") }
+    var roomDraft by rememberSaveable { mutableStateOf("") }
+    var inviteProjectId by rememberSaveable { mutableStateOf("") }
 
     suspend fun refreshData() {
         val client = api ?: return
         busy = true
         try {
+            currentParticipant = client.currentParticipant()
             projects.clear()
             projects.addAll(client.listProjects())
             invitations.clear()
             invitations.addAll(client.listPendingInvitations())
+            if (selectedProjectId.isBlank() || projects.none { it.id == selectedProjectId }) {
+                selectedProjectId = projects.firstOrNull()?.id.orEmpty()
+            }
+            if (inviteProjectId.isBlank() || projects.none { it.id == inviteProjectId }) {
+                inviteProjectId = projects.firstOrNull()?.id.orEmpty()
+            }
             error = null
         } catch (e: Exception) {
             error = e.message?.take(240) ?: "Could not refresh hosted collaboration."
@@ -100,8 +116,30 @@ fun HostedCollaborationScreen() {
         }
     }
 
+    suspend fun refreshRoom() {
+        val client = api ?: return
+        val projectId = selectedProjectId
+        if (projectId.isBlank()) {
+            roomMessages.clear()
+            roomMembers.clear()
+            return
+        }
+        try {
+            roomMessages.clear()
+            roomMessages.addAll(client.listMessages(projectId))
+            roomMembers.clear()
+            roomMembers.addAll(client.listMembers(projectId))
+            error = null
+        } catch (e: Exception) {
+            error = e.message?.take(240) ?: "Could not load the hosted room."
+        }
+    }
+
     LaunchedEffect(signedIn, api) {
         if (signedIn && api != null) refreshData()
+    }
+    LaunchedEffect(selectedProjectId, api, signedIn) {
+        if (signedIn && api != null && selectedProjectId.isNotBlank()) refreshRoom()
     }
 
     Column(
@@ -199,7 +237,12 @@ fun HostedCollaborationScreen() {
                                 busy = true; error = null
                                 try {
                                     val created = api.createProject(projectName)
-                                    projects.add(0, created); projectName = ""; status = "Project created."
+                                    projects.add(0, created)
+                                    selectedProjectId = created.id
+                                    inviteProjectId = created.id
+                                    projectName = ""
+                                    status = "Project created. Opening its hosted room…"
+                                    refreshRoom()
                                 } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create project." }
                                 finally { busy = false }
                             }
@@ -251,12 +294,95 @@ fun HostedCollaborationScreen() {
                                 Text(project.name, style = MaterialTheme.typography.titleMedium)
                                 if (project.description.isNotBlank()) Text(project.description)
                                 Text("Project ID: ${project.id}", style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    onClick = { selectedProjectId = project.id },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(if (selectedProjectId == project.id) "Room selected" else "Open hosted room") }
                             }
                         }
                     }
                 } else if (!busy) {
                     Text("No hosted projects yet. Create one or accept an invitation.")
                 }
+                if (projects.isNotEmpty()) {
+                    Text("Choose project for invitation", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        projects.forEach { project ->
+                            FilterChip(
+                                selected = inviteProjectId == project.id,
+                                onClick = { inviteProjectId = project.id },
+                                label = { Text(project.name.take(18)) }
+                            )
+                        }
+                    }
+                }
+                if (selectedProjectId.isNotBlank()) {
+                    val selectedProject = projects.firstOrNull { it.id == selectedProjectId }
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Hosted room · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
+                            Text("Messages are synchronized through the authenticated API and attributed to their participant identities.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = { scope.launch { refreshRoom() } },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Refresh room messages") }
+                            if (roomMessages.isEmpty()) {
+                                Text("No messages in this hosted room yet.")
+                            } else {
+                                roomMessages.takeLast(50).forEach { message ->
+                                    val member = roomMembers.firstOrNull { it.participantId == message.participantId }
+                                    val sender = if (message.participantId == currentParticipant?.id) "You"
+                                        else member?.displayName ?: if (message.kind == "agent") "Connected agent" else "Participant"
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(sender, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                            OutlinedTextField(
+                                value = roomDraft,
+                                onValueChange = { roomDraft = it.take(4_000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Message the shared room") },
+                                minLines = 2,
+                                enabled = !busy
+                            )
+                            Button(
+                                onClick = {
+                                    val participant = currentParticipant
+                                    if (participant == null) {
+                                        error = "Your participant identity is not ready. Refresh the hosted room."
+                                        return@Button
+                                    }
+                                    val text = roomDraft.trim()
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            api.postMessage(selectedProjectId, participant.id, text)
+                                            roomDraft = ""
+                                            refreshRoom()
+                                            status = "Message added to the shared room."
+                                        } catch (e: Exception) {
+                                            error = e.message?.take(240) ?: "Could not send the room message."
+                                        } finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy && roomDraft.isNotBlank() && currentParticipant != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Send message") }
+                        }
+                    }
+                }
+
                 OutlinedTextField(value = inviteeSubject, onValueChange = { inviteeSubject = it.take(64) }, modifier = Modifier.fillMaxWidth(), label = { Text("Invitee Supabase user ID") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = inviteRole == "contributor", onClick = { inviteRole = "contributor" }, label = { Text("Contributor") })
@@ -264,8 +390,8 @@ fun HostedCollaborationScreen() {
                 }
                 Button(onClick = {
                     scope.launch {
-                        val project = projects.firstOrNull()
-                        if (project == null) { error = "Create or join a project before inviting someone."; return@launch }
+                        val project = projects.firstOrNull { it.id == inviteProjectId }
+                        if (project == null) { error = "Choose a project before inviting someone."; return@launch }
                         busy = true; error = null
                         try {
                             api.createInvitation(project.id, inviteeSubject, inviteRole)
@@ -273,8 +399,8 @@ fun HostedCollaborationScreen() {
                         } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create invitation." }
                         finally { busy = false }
                     }
-                }, enabled = !busy && projects.isNotEmpty() && inviteeSubject.length == 36, modifier = Modifier.fillMaxWidth()) {
-                    Text("Invite to first project")
+                }, enabled = !busy && projects.isNotEmpty() && inviteProjectId.isNotBlank() && inviteeSubject.length == 36, modifier = Modifier.fillMaxWidth()) {
+                    Text("Invite to selected project")
                 }
             }
         }
