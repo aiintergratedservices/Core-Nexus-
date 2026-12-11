@@ -409,7 +409,7 @@ fun HostedCollaborationScreen() {
                             HorizontalDivider()
                             Text("Your connected personal gateways", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Attach a gateway you already authorized. Core Nexus sends only this task prompt; provider credentials stay inside that gateway. The response is posted as an attributed agent contribution.",
+                                "Attach a gateway you already authorized. Core Nexus sends the task prompt and approved project/task scope; provider credentials stay inside that gateway. The response is posted as an attributed agent contribution.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (localGateways.isEmpty()) {
