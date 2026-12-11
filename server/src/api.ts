@@ -456,6 +456,30 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 201, { session: result.data });
       }
 
+      const voiceConsentMeMatch = pathname.match(/^\/voice\/sessions\/([0-9a-f-]+)\/consents\/me$/i);
+      if (voiceConsentMeMatch && uuid(voiceConsentMeMatch[1]) && method === "GET") {
+        const participant = await supabase.rpc("ensure_core_nexus_participant");
+        if (participant.error) return databaseFailure(res, participant.error);
+        if (!uuid(participant.data)) return databaseFailure(res, { code: "PARTICIPANT_NOT_READY" });
+        const result = await supabase.from("voice_consents")
+          .select("session_id,participant_id,transcription,translation,synthesis,voice_preserving_dubbing,updated_at")
+          .eq("session_id", voiceConsentMeMatch[1])
+          .eq("participant_id", participant.data)
+          .maybeSingle();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, {
+          consent: result.data ?? {
+            session_id: voiceConsentMeMatch[1],
+            participant_id: participant.data,
+            transcription: false,
+            translation: false,
+            synthesis: false,
+            voice_preserving_dubbing: false,
+            updated_at: null
+          }
+        });
+      }
+
       match = pathname.match(/^\/voice\/sessions\/([0-9a-f-]+)\/consents$/i);
       if (match && uuid(match[1]) && method === "PUT") {
         if (!uuid(body.participantId)) return invalid(res, "A valid participantId is required.");
