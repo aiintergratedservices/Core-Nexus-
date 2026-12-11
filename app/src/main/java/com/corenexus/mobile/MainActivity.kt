@@ -969,5 +969,5 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onO
     OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
-    Panel("Release status", "6.0.0-alpha.3, versionCode 64. Local multi-agent collaboration, visual agent beams, identity design, and hosted sign-in/project/invitation flows are included. Hosted realtime sync, voice/video transport, and live provider APIs remain follow-on work.")
+    Panel("Release status", "6.0.0-alpha.5 development line. Local multi-agent panel is simulated; compatible personal gateways can be invoked with owner-approved grants; hosted collaboration and cross-device tasks are implemented. An optional direct OpenAI fallback is available. Full live multi-provider orchestration, production backend configuration, and voice/video transport remain follow-on work.")
 }
