@@ -14,13 +14,6 @@ paths:
       security: []
       responses:
         '200': {description: Service health}
-  /me:
-    get:
-      description: Ensure and return the authenticated owner's stable human participant identity for room attribution.
-      responses:
-        '200': {description: Owner and human participant identity}
-        '401': {description: Authentication required}
-        '503': {description: Collaboration backend not configured}
   /projects:
     get:
       responses:
@@ -70,6 +63,24 @@ paths:
     get:
       responses:
         '200': {description: Active project members}
+  /projects/{projectId}/gateway-participants:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      description: Register the authenticated project member's already-authorized local personal gateway as an attributed gateway participant. No provider credentials are uploaded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gatewayId, displayName]
+              properties:
+                gatewayId: {type: string, minLength: 1, maxLength: 256}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+      responses:
+        '201': {description: Gateway participant registered}
+        '403': {description: Caller is not a member of the project}
   /projects/{projectId}/members/{participantId}:
     parameters:
       - $ref: '#/components/parameters/projectId'
@@ -164,10 +175,8 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
-      description: The delegation owner or project owner may revoke the active grant. Revocation is audited and does not permit changing grant scope.
       responses:
         '200': {description: Delegation revoked}
-        '403': {description: Caller is neither the delegation owner nor project owner}
         '404': {description: Active delegation not found}
   /voice/sessions:
     post:
