@@ -185,8 +185,8 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
             Text("Contributions converge here", color = Color.White.copy(alpha = .8f))
         }
     }
-    Panel("What you can do now", "Run a local multi-agent panel offline, then record Accept, Revise, or Reject. Themes persist. Voice switches are consent UI only.")
-    Panel("What is not live yet", "Remote rooms, gateway pairing, and microphone or camera transport are not connected.")
+    Panel("What you can do now", "Connect independent personal agents, approve project-scoped grants, send work to an agent roster in parallel, design your AI identity, and run the local panel offline.")
+    Panel("What is not live yet", "Hosted shared rooms across devices and live microphone, camera, transcription, translation, and voice transport are still under development.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
     Button(onClick = { onOpen(Page.IDENTITY) }, modifier = Modifier.fillMaxWidth()) { Text("Design your AI identity") }
     OutlinedButton(onClick = { onOpen(Page.SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Theme and provider key") }
@@ -386,6 +386,7 @@ private fun GatewayScreen() {
         model = item.model
         discovery = null
         ownerToken = ""
+        ownerOverviewText = ""
         prefs.edit().putString("origin", item.origin).putString("connectionId", item.connectionId)
             .putString("displayName", item.displayName).putString("gatewayId", item.gatewayId).apply()
         status = "Selected ${item.displayName}. Its task grant is ${if (item.grantId.isBlank()) "not set" else "saved"}."
@@ -447,6 +448,7 @@ private fun GatewayScreen() {
                 model = ""
                 discovery = null
                 ownerToken = ""
+                ownerOverviewText = ""
                 accessToken = null
             },
             modifier = Modifier.fillMaxWidth(),
@@ -603,7 +605,7 @@ private fun GatewayScreen() {
                 ownerOverviewText = GatewayClient.ownerOverview(gatewayUrl, ownerToken).toString(2)
                 status = "Loaded owner-only connection, grant and audit overview. No secrets or prompt bodies are included."
             } },
-            enabled = ownerToken.length >= 32 && !busy,
+            enabled = gatewayUrl.isNotBlank() && ownerToken.length >= 32 && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Review owner grants and audit history") }
         if (ownerOverviewText.isNotBlank()) Panel("Owner-only gateway overview", ownerOverviewText)
@@ -743,5 +745,5 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onO
     OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
-    Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")
+    Panel("Release status", "6.0 alpha.2, versionCode 63. Direct personal-agent gateway connections and parallel agent calls are enabled; hosted rooms and live voice/video remain in development.")
 }
