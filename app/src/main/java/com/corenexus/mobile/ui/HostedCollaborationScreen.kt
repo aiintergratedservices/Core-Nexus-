@@ -610,7 +610,7 @@ fun HostedCollaborationScreen() {
                             }
                             if (roomDelegations.isNotEmpty()) {
                                 HorizontalDivider()
-                                Text("Active and revoked agent grants", style = MaterialTheme.typography.titleSmall)
+                                Text("Agent grant history", style = MaterialTheme.typography.titleSmall)
                                 roomDelegations.forEach { delegation ->
                                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(delegation.purpose, style = MaterialTheme.typography.bodyMedium)
@@ -618,7 +618,9 @@ fun HostedCollaborationScreen() {
                                             "Actions: ${delegation.allowedActions.joinToString()} · Expires: ${delegation.expiresAt}",
                                             style = MaterialTheme.typography.bodySmall
                                         )
-                                        if (delegation.revokedAt == null) {
+                                        if (delegation.revokedAt == null && !delegation.isCurrentlyActive()) {
+                                            Text("Expired", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                        } else if (delegation.revokedAt == null) {
                                             OutlinedButton(
                                                 onClick = {
                                                     scope.launch {
