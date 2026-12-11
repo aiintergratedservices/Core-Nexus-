@@ -49,7 +49,8 @@ create table if not exists public.agents (
   supported_models text[] not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (owner_user_id, gateway_id)
+  unique (owner_user_id, gateway_id),
+  unique (id, owner_user_id)
 );
 
 create table if not exists public.agent_connections (
@@ -64,6 +65,9 @@ create table if not exists public.agent_connections (
   revoked_at timestamptz,
   created_at timestamptz not null default now(),
   unique (agent_id, remote_connection_id),
+  unique (id, agent_id, owner_user_id),
+  foreign key (agent_id, owner_user_id)
+    references public.agents(id, owner_user_id) on delete cascade,
   check ((status = 'revoked') = (revoked_at is not null))
 );
 
@@ -97,7 +101,7 @@ create table if not exists public.project_agent_delegations (
   project_id uuid not null references public.projects(id) on delete cascade,
   owner_user_id uuid not null references auth.users(id) on delete cascade,
   agent_id uuid not null references public.agents(id) on delete cascade,
-  connection_id uuid not null references public.agent_connections(id) on delete cascade,
+  connection_id uuid not null,
   purpose text not null check (char_length(purpose) between 1 and 500),
   allowed_capabilities text[] not null default '{}',
   allowed_providers text[] not null default '{}',
@@ -118,7 +122,9 @@ create table if not exists public.project_agent_delegations (
   ),
   check ((cardinality(allowed_providers) = 0) = (cardinality(allowed_models) = 0)),
   check (cardinality(allowed_actions) > 0),
-  check ((status = 'revoked') = (revoked_at is not null))
+  check ((status = 'revoked') = (revoked_at is not null)),
+  foreign key (connection_id, agent_id, owner_user_id)
+    references public.agent_connections(id, agent_id, owner_user_id) on delete cascade
 );
 
 create table if not exists public.room_events (
