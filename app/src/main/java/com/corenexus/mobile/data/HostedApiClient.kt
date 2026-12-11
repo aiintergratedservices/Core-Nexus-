@@ -57,6 +57,12 @@ data class HostedDelegation(
     val revokedAt: String?
 )
 
+data class HostedVoiceSession(
+    val id: String,
+    val projectId: String,
+    val createdAt: String
+)
+
 class HostedApiException(val statusCode: Int, message: String) : Exception(message)
 
 class HostedApiClient(
@@ -232,6 +238,41 @@ class HostedApiClient(
             expiresAt = item.getString("expires_at"),
             revokedAt = null
         )
+    }
+
+    suspend fun createVoiceSession(projectId: String): HostedVoiceSession {
+        requireUuid(projectId)
+        val item = request("POST", "/voice/sessions", JSONObject().put("projectId", projectId))
+            .getJSONObject("session")
+        return HostedVoiceSession(
+            id = item.getString("id"),
+            projectId = item.getString("project_id"),
+            createdAt = item.optString("created_at")
+        )
+    }
+
+    suspend fun updateVoiceConsent(
+        sessionId: String,
+        participantId: String,
+        transcription: Boolean,
+        translation: Boolean,
+        synthesis: Boolean,
+        voicePreservingDubbing: Boolean
+    ): JSONObject {
+        requireUuid(sessionId)
+        requireUuid(participantId)
+        require(!voicePreservingDubbing || synthesis) {
+            "Voice-preserving dubbing requires separate synthesis consent."
+        }
+        return request(
+            "PUT", "/voice/sessions/$sessionId/consents",
+            JSONObject()
+                .put("participantId", participantId)
+                .put("transcription", transcription)
+                .put("translation", translation)
+                .put("synthesis", synthesis)
+                .put("voicePreservingDubbing", voicePreservingDubbing)
+        ).getJSONObject("consent")
     }
 
     suspend fun revokeDelegation(delegationId: String) {
