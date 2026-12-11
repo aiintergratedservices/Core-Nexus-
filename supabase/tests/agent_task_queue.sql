@@ -41,10 +41,11 @@ SELECT public.create_core_nexus_agent_task(
 ) AS task_id \gset
 
 -- The requester cannot claim or complete another owner's agent task.
+SELECT set_config('test.agent_task_id', :'task_id', true);
 DO $owner_scope$
 BEGIN
   BEGIN
-    PERFORM public.claim_core_nexus_agent_task(:'task_id');
+    PERFORM public.claim_core_nexus_agent_task(current_setting('test.agent_task_id')::uuid);
     RAISE EXCEPTION 'Requester unexpectedly claimed another owner agent task';
   EXCEPTION WHEN insufficient_privilege THEN
     RAISE NOTICE 'PASS: requester cannot claim another owner agent task';
