@@ -262,7 +262,8 @@ CREATE POLICY owners_insert_self ON public.owners
 DROP POLICY IF EXISTS projects_select_member ON public.projects;
 CREATE POLICY projects_select_member ON public.projects
   FOR SELECT TO authenticated
-  USING (nexus_private.is_project_member(id));
+  USING (owner_id = nexus_private.current_owner_id()
+    OR nexus_private.is_project_member(id));
 DROP POLICY IF EXISTS projects_insert_owner ON public.projects;
 CREATE POLICY projects_insert_owner ON public.projects
   FOR INSERT TO authenticated
@@ -280,7 +281,8 @@ CREATE POLICY projects_delete_owner ON public.projects
 DROP POLICY IF EXISTS participants_select_visible ON public.participants;
 CREATE POLICY participants_select_visible ON public.participants
   FOR SELECT TO authenticated
-  USING (nexus_private.can_view_participant(id));
+  USING (owner_id = nexus_private.current_owner_id()
+    OR nexus_private.can_view_participant(id));
 DROP POLICY IF EXISTS participants_insert_self ON public.participants;
 CREATE POLICY participants_insert_self ON public.participants
   FOR INSERT TO authenticated
