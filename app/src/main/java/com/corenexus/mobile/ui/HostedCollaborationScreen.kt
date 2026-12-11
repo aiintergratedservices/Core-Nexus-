@@ -52,6 +52,7 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -193,6 +194,12 @@ fun HostedCollaborationScreen() {
                         realtimeStatus = "Live updates connected"
                     }
                     .collect { refreshRoom() }
+            } catch (_: TimeoutCancellationException) {
+                realtimeStatus = "Live updates unavailable; using 5-second refresh"
+                while (true) {
+                    delay(5_000)
+                    refreshRoom()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
