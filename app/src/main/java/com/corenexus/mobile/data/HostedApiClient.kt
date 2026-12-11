@@ -40,6 +40,13 @@ data class HostedMessage(
     val createdAt: String
 )
 
+data class HostedMember(
+    val participantId: String,
+    val displayName: String,
+    val subjectType: String,
+    val role: String
+)
+
 data class HostedDelegation(
     val id: String,
     val participantId: String,
@@ -76,6 +83,22 @@ class HostedApiClient(
             displayName = item.optString("display_name"),
             subjectType = item.optString("subject_type")
         )
+    }
+
+    suspend fun listMembers(projectId: String): List<HostedMember> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/members")
+        val array = response.optJSONArray("members") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val participant = item.optJSONObject("participants") ?: JSONObject()
+            HostedMember(
+                participantId = participant.optString("id"),
+                displayName = participant.optString("display_name", "Participant"),
+                subjectType = participant.optString("subject_type", "human"),
+                role = item.optString("role", "contributor")
+            )
+        }
     }
 
     suspend fun listMessages(projectId: String): List<HostedMessage> {
