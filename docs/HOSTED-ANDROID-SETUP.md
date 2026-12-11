@@ -1,6 +1,6 @@
 # Android hosted collaboration setup
 
-The alpha includes the hosted sign-in and project/invitation client, but it is intentionally inactive until an owner configures development services.
+The alpha includes hosted email-code sign-in, project creation, invitations, participant identity bootstrap, and a manually refreshed shared-room message timeline. It is intentionally inactive until an owner configures development services.
 
 ## Build configuration
 
@@ -28,4 +28,6 @@ The Android app uses Supabase Auth's email OTP flow. Configure the Supabase emai
 - The Vercel API verifies the JWT and uses the publishable key with that user's bearer token so PostgreSQL RLS remains authoritative.
 - Gateway tokens remain in Android Keystore and provider keys remain in Kortana/owner gateway custody.
 - No Supabase or Vercel project is created, linked, or deployed by this code change.
-- Hosted realtime sync and media transport are not included; the screen refreshes project and invitation lists over HTTPS.
+- The hosted room currently refreshes messages and membership over HTTPS on demand; realtime push/presence and offline conflict resolution are not included yet.
+- Agent owners can approve a seven-day, project-scoped contribution delegation from the hosted room. Project owners and agent owners can revoke a delegation after the owner-aware revocation migration is merged and deployed.
+- Live translated voice/video media transport is not included; the UI records explicit consent settings but does not activate microphones or cameras.
