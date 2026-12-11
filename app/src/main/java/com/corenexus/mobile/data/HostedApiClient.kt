@@ -33,6 +33,8 @@ class HostedApiClient(
     private val baseUrl: String = BuildConfig.NEXUS_API_BASE_URL
 ) {
     companion object {
+        private const val MAX_RESPONSE_BYTES = 1_000_000
+
         fun isConfigured(): Boolean = isSecureBaseUrl(BuildConfig.NEXUS_API_BASE_URL)
 
         internal fun isSecureBaseUrl(value: String): Boolean = try {
@@ -160,7 +162,4 @@ class HostedApiClient(
             }
         }
 
-    private companion object {
-        const val MAX_RESPONSE_BYTES = 1_000_000
-    }
 }
