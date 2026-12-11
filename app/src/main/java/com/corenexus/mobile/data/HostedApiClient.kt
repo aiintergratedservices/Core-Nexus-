@@ -257,6 +257,24 @@ class HostedApiClient(
         )
     }
 
+    suspend fun listProjectAgentGrants(projectId: String): List<HostedDelegation> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/agent-grants")
+        val array = response.optJSONArray("grants") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val actions = item.optJSONArray("allowed_actions") ?: JSONArray()
+            HostedDelegation(
+                id = item.optString("delegation_id"),
+                participantId = item.optString("subject_participant_id"),
+                purpose = item.optString("purpose"),
+                allowedActions = (0 until actions.length()).mapNotNull { actions.optString(it).takeIf(String::isNotBlank) },
+                expiresAt = item.optString("expires_at"),
+                revokedAt = item.optString("revoked_at").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
     suspend fun listAgentTasks(projectId: String): List<HostedAgentTask> {
         requireUuid(projectId)
         val response = request("GET", "/projects/$projectId/agent-tasks")
