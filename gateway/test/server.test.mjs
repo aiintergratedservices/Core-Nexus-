@@ -130,3 +130,63 @@ test("rejects unauthenticated invocation and unapproved pairing", async (t) => {
   const invocation = await request("/v1/invocations", { method: "POST", body: {} });
   assert.equal(invocation.status, 401);
 });
+
+test("pairing codes are one-time", async (t) => {
+  const { request } = await fixture(t);
+  const second = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  assert.equal(second.status, 409);
+});
+
+test("rejects stale invocation timestamps", async (t) => {
+  const { request, paired, grant } = await fixture(t);
+  const response = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      grantId: grant.grantId, projectId: "project-123",
+      purpose: "Review the selected design brief", provider: "kortana-local",
+      model: "agent-v1", input: "Stale request."
+    }
+  });
+  assert.equal(response.status, 400);
+});
+
+test("revocation suppresses the result of an invocation already in progress", async (t) => {
+  let finishAgent;
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  const gateway = createGatewayServer({
+    displayName: "Revocation Test Agent",
+    agent: { invoke: () => new Promise((resolve) => { finishAgent = resolve; markStarted(); }) },
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${gateway.server.address().port}`;
+  t.after(async () => gateway.close());
+  const call = async (path, { token, body } = {}) => fetch(origin + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body)
+  });
+  const pairedResponse = await call("/v1/pairing/exchange", { body: { pairingCode: PAIR } });
+  const paired = await pairedResponse.json();
+  const grantResponse = await call("/v1/grants", { token: OWNER, body: baseGrant(paired.connectionId) });
+  const grant = await grantResponse.json();
+  const pending = call("/v1/invocations", {
+    token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId,
+      projectId: "project-123", purpose: "Review the selected design brief",
+      provider: "kortana-local", model: "agent-v1", input: "Sensitive selected context."
+    }
+  });
+  await started;
+  const revoked = await call(`/v1/grants/${grant.grantId}/revoke`, { token: OWNER, body: {} });
+  assert.equal(revoked.status, 200);
+  finishAgent("This answer must never be returned.");
+  const response = await pending;
+  assert.equal(response.status, 403);
+  assert.equal(JSON.stringify(await response.json()).includes("This answer must never be returned."), false);
+});
