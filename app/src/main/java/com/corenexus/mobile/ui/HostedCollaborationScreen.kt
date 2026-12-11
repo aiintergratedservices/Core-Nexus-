@@ -328,10 +328,10 @@ fun HostedCollaborationScreen() {
                         catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                         finally { busy = false }
                     }
-                }, enabled = !busy && voiceConsentLoaded) { Text("Sign out") }
+                }, enabled = !busy) { Text("Sign out") }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { scope.launch { refreshData() } }, enabled = !busy && voiceConsentLoaded) { Text("Refresh") }
+                    Button(onClick = { scope.launch { refreshData() } }, enabled = !busy) { Text("Refresh") }
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true
