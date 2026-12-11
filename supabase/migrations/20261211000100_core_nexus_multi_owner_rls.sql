@@ -443,6 +443,8 @@ GRANT EXECUTE ON FUNCTION nexus_private.can_view_participant(UUID) TO authentica
 GRANT EXECUTE ON FUNCTION nexus_private.has_active_delegation(UUID, UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION nexus_private.can_view_gateway_invocation(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION nexus_private.is_voice_session_member(UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.ensure_core_nexus_owner() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.accept_core_nexus_invitation(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ensure_core_nexus_owner() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.accept_core_nexus_invitation(UUID, TEXT, TEXT, TEXT) TO authenticated;
 
