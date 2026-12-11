@@ -306,14 +306,10 @@ CREATE POLICY memberships_insert_project_owner ON public.project_memberships
     AND EXISTS (SELECT 1 FROM public.participants pt
       WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()));
 DROP POLICY IF EXISTS memberships_update_owner_or_subject ON public.project_memberships;
-CREATE POLICY memberships_update_owner_or_subject ON public.project_memberships
+CREATE POLICY memberships_update_project_owner ON public.project_memberships
   FOR UPDATE TO authenticated
-  USING (nexus_private.is_project_owner(project_id)
-    OR EXISTS (SELECT 1 FROM public.participants pt
-      WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()))
-  WITH CHECK (nexus_private.is_project_owner(project_id)
-    OR EXISTS (SELECT 1 FROM public.participants pt
-      WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()));
+  USING (nexus_private.is_project_owner(project_id))
+  WITH CHECK (nexus_private.is_project_owner(project_id));
 DROP POLICY IF EXISTS memberships_delete_owner_or_subject ON public.project_memberships;
 CREATE POLICY memberships_delete_owner_or_subject ON public.project_memberships
   FOR DELETE TO authenticated
@@ -359,7 +355,10 @@ DROP POLICY IF EXISTS delegations_update_subject_owner ON public.delegations;
 CREATE POLICY delegations_update_subject_owner ON public.delegations
   FOR UPDATE TO authenticated
   USING (owner_id = nexus_private.current_owner_id())
-  WITH CHECK (owner_id = nexus_private.current_owner_id());
+  WITH CHECK (owner_id = nexus_private.current_owner_id()
+    AND EXISTS (SELECT 1 FROM public.participants pt
+      WHERE pt.id = subject_participant_id AND pt.owner_id = nexus_private.current_owner_id())
+    AND nexus_private.is_project_member(project_id));
 
 DROP POLICY IF EXISTS messages_select_project_member ON public.messages;
 CREATE POLICY messages_select_project_member ON public.messages

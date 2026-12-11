@@ -15,6 +15,22 @@ RETURNING id AS invite_id \gset
 SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
 SELECT public.ensure_core_nexus_owner() AS owner_b \gset
 SELECT public.accept_core_nexus_invitation(:'invite_id', 'Owner B', 'human', NULL) AS participant_b \gset
+SELECT set_config('test.private_project', :'private_project', true);
+DO $$
+DECLARE
+  changed_rows INTEGER;
+BEGIN
+  UPDATE public.project_memberships
+  SET project_id = current_setting('test.private_project')::uuid
+  WHERE project_id = (SELECT id FROM public.projects WHERE name = 'Shared project')
+    AND participant_id = (SELECT id FROM public.participants
+      WHERE external_subject = '22222222-2222-4222-8222-222222222222');
+  GET DIAGNOSTICS changed_rows = ROW_COUNT;
+  IF changed_rows <> 0 THEN
+    RAISE EXCEPTION 'A participant owner changed their membership into another project';
+  END IF;
+END
+$$;
 SELECT (count(*) = 1) AS shared_project_visible FROM public.projects WHERE id = :'shared_project' \gset
 \if :shared_project_visible
   \echo 'PASS: invited owner can see the shared project'
