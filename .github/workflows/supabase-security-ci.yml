@@ -1,0 +1,63 @@
+name: Supabase collaboration security CI
+on:
+  push:
+    branches: [ "main", "feat/hosted-collective-security-v1" ]
+    paths:
+      - "supabase/**"
+      - ".github/workflows/supabase-security-ci.yml"
+  pull_request:
+    paths:
+      - "supabase/**"
+      - ".github/workflows/supabase-security-ci.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nexus-supabase-security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  postgres-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexus_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nexus_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: postgres
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: nexus_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Supabase auth shim
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE anon NOLOGIN;
+          CREATE SCHEMA auth;
+          CREATE FUNCTION auth.uid() RETURNS uuid
+          LANGUAGE sql STABLE
+          AS $$
+            SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $$;
+          GRANT USAGE ON SCHEMA auth TO authenticated;
+          GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
+          SQL
+      - name: Apply base schema and RLS migration
+        run: |
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Run tenant isolation and delegation tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/rls_multi_owner.sql
