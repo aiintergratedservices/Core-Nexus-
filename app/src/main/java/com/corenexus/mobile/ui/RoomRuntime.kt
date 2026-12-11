@@ -4,10 +4,17 @@ import android.content.Context
 import com.corenexus.mobile.data.AgentConfigStore
 import com.corenexus.mobile.data.ConvergenceLog
 import com.corenexus.mobile.data.LocalRoomStore
+import com.corenexus.mobile.data.ProviderRegistry
+import com.corenexus.mobile.data.ProviderClient
+import com.corenexus.mobile.data.ProviderRequest
+import com.corenexus.mobile.data.ProviderResult
+import com.corenexus.mobile.data.SecretVault
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergenceEvent
 import com.corenexus.mobile.model.DecisionBrief
 import com.corenexus.mobile.model.RoomResult
+import com.corenexus.mobile.model.ConvergencePhase
+import java.util.UUID
 import com.corenexus.mobile.orchestration.Orchestrator
 
 /**
@@ -15,6 +22,7 @@ import com.corenexus.mobile.orchestration.Orchestrator
  * The local panel path uses the fake provider only in this alpha.
  */
 class RoomRuntime(context: Context) {
+    private val appContext = context.applicationContext
     val messages = LocalRoomStore(context)
     val agents = AgentConfigStore(context)
     val convergence = ConvergenceLog()
@@ -31,6 +39,73 @@ class RoomRuntime(context: Context) {
         result.critiques.forEach { messages.appendMessage("Critique · ${it.agentName}", it.text) }
         messages.appendMessage("Synthesis", result.synthesis)
         messages.appendMessage("Decision brief", lastBrief)
+        return result
+    }
+
+
+    /**
+     * Optional direct-provider fallback for users who have not connected a personal gateway.
+     * The OpenAI key remains in Android Keystore and is sent only to OpenAI over HTTPS.
+     */
+    suspend fun runOpenAi(prompt: String): ProviderResult {
+        val trimmed = prompt.trim()
+        require(trimmed.isNotBlank()) { "Question must not be blank" }
+        val key = SecretVault(appContext).get(ProviderRegistry.OPENAI_KEY_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Save an OpenAI key in the Home key vault first, or use a connected personal gateway.")
+        val configured = ProviderRegistry.providers.firstOrNull {
+            it.provider.providerId == ProviderClient.PROVIDER_ID
+        } ?: throw IllegalStateException("OpenAI provider adapter is unavailable.")
+
+        messages.appendMessage("You", trimmed)
+        convergence.append(
+            ConvergenceEvent(
+                id = UUID.randomUUID().toString(),
+                phase = ConvergencePhase.QUEUED,
+                detail = "Queued direct OpenAI fallback"
+            )
+        )
+        convergence.append(
+            ConvergenceEvent(
+                id = UUID.randomUUID().toString(),
+                phase = ConvergencePhase.RESPONDING,
+                agentId = "openai-direct",
+                agentName = configured.displayName,
+                detail = "OpenAI responding"
+            )
+        )
+        val result = orchestrator().runSingle(
+            provider = configured.provider,
+            request = ProviderRequest(apiKey = key, prompt = trimmed),
+            agentId = "openai-direct",
+            displayName = configured.displayName
+        ).result
+        when (result) {
+            is ProviderResult.Success -> {
+                messages.appendMessage(configured.displayName, result.text)
+                convergence.append(
+                    ConvergenceEvent(
+                        id = UUID.randomUUID().toString(),
+                        phase = ConvergencePhase.COMPLETE,
+                        agentId = "openai-direct",
+                        agentName = configured.displayName,
+                        detail = "OpenAI response received"
+                    )
+                )
+            }
+            is ProviderResult.Error -> {
+                messages.appendMessage("${configured.displayName} error", result.message)
+                convergence.append(
+                    ConvergenceEvent(
+                        id = UUID.randomUUID().toString(),
+                        phase = ConvergencePhase.ERROR,
+                        agentId = "openai-direct",
+                        agentName = configured.displayName,
+                        detail = "OpenAI request failed: ${result.code}"
+                    )
+                )
+            }
+        }
         return result
     }
 
