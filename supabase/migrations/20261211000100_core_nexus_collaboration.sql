@@ -117,6 +117,7 @@ create table if not exists public.project_agent_delegations (
     or (cardinality(allowed_providers) > 0 and cardinality(allowed_models) > 0)
   ),
   check ((cardinality(allowed_providers) = 0) = (cardinality(allowed_models) = 0)),
+  check (cardinality(allowed_actions) > 0),
   check ((status = 'revoked') = (revoked_at is not null))
 );
 
@@ -198,7 +199,7 @@ create table if not exists public.voice_consent_receipts (
   granted boolean not null,
   decided_at timestamptz not null default now(),
   revoked_at timestamptz,
-  check (granted or revoked_at is null)
+  check (revoked_at is null or revoked_at >= decided_at)
 );
 
 create index if not exists project_members_user_status_idx on public.project_members(user_id, status);
@@ -255,9 +256,13 @@ as $$
   );
 $$;
 
+revoke all on function public.is_project_member(uuid) from public, anon;
+revoke all on function public.can_manage_project(uuid) from public, anon;
+revoke all on function public.is_agent_owner(uuid) from public, anon;
 grant execute on function public.is_project_member(uuid) to authenticated;
 grant execute on function public.can_manage_project(uuid) to authenticated;
 grant execute on function public.is_agent_owner(uuid) to authenticated;
+grant usage on schema public to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
@@ -283,8 +288,9 @@ create policy projects_owner_update on public.projects for update to authenticat
 create policy projects_owner_delete on public.projects for delete to authenticated using (owner_user_id = auth.uid());
 
 create policy project_members_read on public.project_members for select to authenticated using (public.is_project_member(project_id));
-create policy project_members_manager_insert on public.project_members for insert to authenticated with check (public.can_manage_project(project_id));
-create policy project_members_manager_update on public.project_members for update to authenticated using (public.can_manage_project(project_id)) with check (public.can_manage_project(project_id));
+create policy project_members_manager_insert on public.project_members for insert to authenticated with check (
+  public.can_manage_project(project_id) and status = 'pending'
+);
 create policy project_members_self_or_manager_delete on public.project_members for delete to authenticated using (user_id = auth.uid() or public.can_manage_project(project_id));
 
 create policy agents_owner_all on public.agents for all to authenticated using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
@@ -294,11 +300,17 @@ create policy invitations_participant_read on public.room_invitations for select
   invited_by = auth.uid() or invitee_user_id = auth.uid() or public.can_manage_project(project_id)
 );
 create policy invitations_manager_insert on public.room_invitations for insert to authenticated with check (
-  invited_by = auth.uid() and public.can_manage_project(project_id) and status = 'pending'
+  invited_by = auth.uid()
+  and public.can_manage_project(project_id)
+  and status = 'pending'
+  and (
+    invited_agent_id is null
+    or exists (
+      select 1 from public.agents a
+      where a.id = invited_agent_id and a.owner_user_id = invitee_user_id
+    )
+  )
 );
-create policy invitations_manager_update on public.room_invitations for update to authenticated using (
-  public.can_manage_project(project_id)
-) with check (public.can_manage_project(project_id));
 
 create policy delegations_owner_or_manager_read on public.project_agent_delegations for select to authenticated using (
   owner_user_id = auth.uid() or public.can_manage_project(project_id)
@@ -308,6 +320,15 @@ create policy delegations_owner_pending_insert on public.project_agent_delegatio
   and public.is_agent_owner(agent_id)
   and public.is_project_member(project_id)
   and status = 'pending'
+  and exists (
+    select 1 from public.agent_connections ac
+    where ac.id = connection_id
+      and ac.agent_id = agent_id
+      and ac.owner_user_id = auth.uid()
+      and ac.status = 'active'
+      and ac.revoked_at is null
+      and ac.expires_at > now()
+  )
 );
 
 create policy room_events_member_read on public.room_events for select to authenticated using (public.is_project_member(project_id));
@@ -338,7 +359,14 @@ create policy voice_participants_member_read on public.voice_session_participant
   public.is_project_member(project_id)
 );
 create policy voice_participants_self_join on public.voice_session_participants for insert to authenticated with check (
-  role = 'human' and user_id = auth.uid() and agent_id is null and public.is_project_member(project_id)
+  role = 'human'
+  and user_id = auth.uid()
+  and agent_id is null
+  and public.is_project_member(project_id)
+  and exists (
+    select 1 from public.voice_sessions vs
+    where vs.id = session_id and vs.project_id = project_id and vs.status = 'active'
+  )
 );
 create policy voice_participants_self_leave on public.voice_session_participants for update to authenticated using (
   role = 'human' and user_id = auth.uid()
@@ -352,8 +380,15 @@ create policy voice_consent_self_read on public.voice_consent_receipts for selec
 create policy voice_consent_self_insert on public.voice_consent_receipts for insert to authenticated with check (
   participant_user_id = auth.uid()
   and exists (
-    select 1 from public.voice_sessions vs
-    where vs.id = session_id and public.is_project_member(vs.project_id)
+    select 1
+    from public.voice_sessions vs
+    join public.voice_session_participants vsp on vsp.session_id = vs.id
+    where vs.id = session_id
+      and vs.status = 'active'
+      and vsp.user_id = auth.uid()
+      and vsp.role = 'human'
+      and vsp.left_at is null
+      and public.is_project_member(vs.project_id)
   )
 );
 
