@@ -261,6 +261,7 @@ test("revocation suppresses the result of an invocation already in progress", as
   const started = new Promise((resolve) => { markStarted = resolve; });
   const gateway = createGatewayServer({
     displayName: "Revocation Test Agent",
+    supportedProviders: ["*"],
     agent: { invoke: () => new Promise((resolve) => { finishAgent = resolve; markStarted(); }) },
     ownerToken: OWNER,
     pairingCode: PAIR,
