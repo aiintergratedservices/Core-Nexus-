@@ -32,8 +32,18 @@ INSERT INTO public.delegations(
   jsonb_build_object('approvedBy', 'owner-b')
 ) RETURNING id AS delegation_b \gset
 
--- Owner A can discover the target's safe purpose/action grant without seeing private consent details.
+-- Invite a third, non-owner member to verify that only safe grant metadata is shared.
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+INSERT INTO public.project_invitations(project_id, invited_by_owner_id, invitee_auth_subject, role)
+VALUES (:'shared_project', :'owner_a', '33333333-3333-4333-8333-333333333333', 'contributor')
+RETURNING id AS invite_c \gset
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SELECT public.ensure_core_nexus_owner() AS owner_c \gset
+SELECT public.ensure_core_nexus_participant('Owner C') AS participant_c \gset
+SELECT public.accept_core_nexus_invitation(:'invite_c', 'Owner C', 'human', NULL) AS accepted_c \gset
+
+-- Owner C can discover the target's safe purpose/action grant, not private consent details.
+
 SELECT (
   SELECT purpose = 'Contribute to this shared project'
     AND allowed_actions = ARRAY['contribute']::text[]
@@ -56,6 +66,7 @@ FROM public.delegations WHERE subject_participant_id = :'gateway_b'::uuid \gset
 \endif
 
 -- Owner A queues a bounded task for Owner B's specifically delegated agent.
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
 SELECT public.create_core_nexus_agent_task(
   :'shared_project', :'participant_a', :'gateway_b',
   'Contribute to this shared project', 'Review the proposal and return a concise critique.',
