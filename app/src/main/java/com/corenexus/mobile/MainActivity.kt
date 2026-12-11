@@ -608,7 +608,7 @@ private fun GatewayScreen() {
 
         HorizontalDivider()
         Text("Collaborate with your connected agents", fontWeight = FontWeight.Bold)
-        OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(20_000) },
+        OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(4_000) },
             modifier = Modifier.fillMaxWidth(), label = { Text("Shared task for the selected agent or whole roster") },
             minLines = 3, enabled = !busy)
         Button(
