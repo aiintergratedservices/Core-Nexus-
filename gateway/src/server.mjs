@@ -95,7 +95,6 @@ export function createGatewayServer({
     writeFileSync(temporary, envelope, { mode: 0o600 });
     chmodSync(temporary, 0o600);
     renameSync(temporary, stateFile);
-    chmodSync(stateFile, 0o600);
   };
   if (stateFile && existsSync(stateFile)) {
     try {
@@ -118,9 +117,16 @@ export function createGatewayServer({
     }
   }
   const addAudit = (event) => {
-    audit.push({ at: new Date(now()).toISOString(), ...event });
-    if (audit.length > 1000) audit.shift();
-    persist();
+    const entry = { at: new Date(now()).toISOString(), ...event };
+    audit.push(entry);
+    const removed = audit.length > 1000 ? audit.shift() : null;
+    try {
+      persist();
+    } catch (error) {
+      audit.pop();
+      if (removed) audit.unshift(removed);
+      throw error;
+    }
   };
   const fail = (res, status, code, message) => json(res, status, { error: { code, message } });
   const authenticateOwner = (req) => equalSecret(sha256(bearer(req)), ownerHash);
@@ -184,12 +190,19 @@ export function createGatewayServer({
         if (pairingUsed) return fail(res, 409, "PAIRING_CODE_USED", "This pairing code has already been used. Rotate it on the agent host to pair again.");
         const body = await readJson(req, maxBodyBytes);
         if (!equalSecret(sha256(String(body.pairingCode ?? "")), pairingHash)) return fail(res, 401, "PAIRING_DENIED", "Owner pairing approval is invalid.");
-        pairingUsed = true;
         const token = randomBytes(32).toString("base64url");
+        const tokenHash = sha256(token);
         const connectionId = randomUUID();
         const expiresAt = now() + tokenTtlMs;
-        connections.set(sha256(token), { connectionId, expiresAt, revokedAt: null });
-        addAudit({ event: "connection.paired", connectionId });
+        pairingUsed = true;
+        connections.set(tokenHash, { connectionId, expiresAt, revokedAt: null });
+        try {
+          addAudit({ event: "connection.paired", connectionId });
+        } catch (error) {
+          pairingUsed = false;
+          connections.delete(tokenHash);
+          throw error;
+        }
         return json(res, 201, { accessToken: token, tokenType: "Bearer", connectionId, expiresAt: new Date(expiresAt).toISOString() });
       }
 
@@ -222,7 +235,12 @@ export function createGatewayServer({
           invocationCount: 0, revokedAt: null
         };
         grants.set(grant.grantId, grant);
-        addAudit({ event: "grant.created", grantId: grant.grantId, connectionId: grant.connectionId, projectId: grant.projectId });
+        try {
+          addAudit({ event: "grant.created", grantId: grant.grantId, connectionId: grant.connectionId, projectId: grant.projectId });
+        } catch (error) {
+          grants.delete(grant.grantId);
+          throw error;
+        }
         return json(res, 201, { grantId: grant.grantId, projectId: grant.projectId, purpose: grant.purpose, allowedCapabilities: grant.allowedCapabilities, allowedProviders: grant.allowedProviders, allowedModels: grant.allowedModels, expiresAt: new Date(expiresAt).toISOString() });
       }
 
@@ -231,9 +249,15 @@ export function createGatewayServer({
         if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
         const grant = grants.get(revokeMatch[1]);
         if (!grant) return fail(res, 404, "GRANT_NOT_FOUND", "Grant not found.");
+        const previousRevocation = grant.revokedAt;
         grant.revokedAt = now();
-        for (const [id, active] of activeInvocations) if (active.grantId === grant.grantId) active.controller.abort();
-        addAudit({ event: "grant.revoked", grantId: grant.grantId, projectId: grant.projectId });
+        try {
+          addAudit({ event: "grant.revoked", grantId: grant.grantId, projectId: grant.projectId });
+        } catch (error) {
+          grant.revokedAt = previousRevocation;
+          throw error;
+        }
+        for (const active of activeInvocations.values()) if (active.grantId === grant.grantId) active.controller.abort();
         return json(res, 200, { grantId: grant.grantId, revoked: true });
       }
 
@@ -242,9 +266,15 @@ export function createGatewayServer({
         if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
         const connection = [...connections.values()].find((item) => item.connectionId === connectionRevokeMatch[1]);
         if (!connection) return fail(res, 404, "CONNECTION_NOT_FOUND", "Connection not found.");
+        const previousRevocation = connection.revokedAt;
         connection.revokedAt = now();
+        try {
+          addAudit({ event: "connection.revoked", connectionId: connection.connectionId });
+        } catch (error) {
+          connection.revokedAt = previousRevocation;
+          throw error;
+        }
         for (const active of activeInvocations.values()) if (active.connectionId === connection.connectionId) active.controller.abort();
-        addAudit({ event: "connection.revoked", connectionId: connection.connectionId });
         return json(res, 200, { connectionId: connection.connectionId, revoked: true });
       }
 
@@ -275,13 +305,19 @@ export function createGatewayServer({
         if (usedRequests.has(replayKey)) return fail(res, 409, "REPLAY_DETECTED", "This request identifier has already been used.");
         usedRequests.set(replayKey, now());
         grant.invocationCount += 1;
-        persist();
-
         const invocationId = randomUUID();
+        try {
+          addAudit({ event: "invocation.started", invocationId, grantId: grant.grantId, projectId: grant.projectId, capability: body.capability, provider: body.provider, model: body.model });
+        } catch (error) {
+          usedRequests.delete(replayKey);
+          grant.invocationCount -= 1;
+          throw error;
+        }
+
+        
         const controller = new AbortController();
         activeInvocations.set(invocationId, { grantId: grant.grantId, connectionId: connection.connectionId, controller });
         req.on("aborted", () => controller.abort());
-        addAudit({ event: "invocation.started", invocationId, grantId: grant.grantId, projectId: grant.projectId, capability: body.capability, provider: body.provider, model: body.model });
         try {
           const result = await agent.invoke({
             invocationId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, input: body.input,
