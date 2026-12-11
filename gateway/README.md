@@ -116,6 +116,19 @@ This reference runtime is a working protocol/dev server, **not a production-read
 - Pairing uses a configured owner code; production needs short-lived, one-time QR pairing, owner identity proof, and key rotation UX.
 - Deploy behind TLS, use a private network or allowlisted ingress, rotate secrets, and perform an independent security review before public multi-tenant use.
 
+
+### Bridge an existing HTTP agent
+
+If an assistant already exposes an HTTP task endpoint, you can use the generic bridge adapter instead of writing a new server. Configure its verified endpoint and optional token, then set the adapter path:
+
+~~~sh
+export NEXUS_AGENT_ADAPTER="$PWD/gateway/examples/http-agent-adapter.mjs"
+export NEXUS_AGENT_HTTP_ENDPOINT="https://YOUR-AGENT-HOST/verified-task-route"
+export NEXUS_AGENT_HTTP_TOKEN="YOUR_LOCAL_AGENT_ACCESS_TOKEN"
+~~~
+
+The bridge sends a task-scoped JSON object containing request ID, capability, optional provider/model, prompt, purpose, and project ID. The endpoint must return JSON with a non-empty string field named `output`. Adapt the request/response mapping if your agent uses a different schema. The endpoint URL must be HTTPS or loopback HTTP; redirects and query-string credentials are rejected. Never point this at an unverified route. This generic adapter is not a claim that Kortana already exposes this exact schema.
+
 ## Android / Termux smoke test
 
 See [TERMUX-QUICKSTART.md](TERMUX-QUICKSTART.md) for a separate-directory smoke test on the same Android device. It uses loopback port 8787 and the example agent only; it does not modify Kortana/K3 or prove Kortana integration.
