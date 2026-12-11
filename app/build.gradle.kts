@@ -16,8 +16,8 @@ android {
         applicationId = "com.corenexus.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 64
-        versionName = "6.0.0-alpha.3"
+        versionCode = 65
+        versionName = "6.0.0-alpha.4"
         buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", buildConfigString(supabasePublishableKey))
         buildConfigField("String", "NEXUS_API_BASE_URL", buildConfigString(nexusApiBaseUrl))
@@ -48,7 +48,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.github.jan-tennert.supabase:auth-kt:3.2.4")
-    implementation("io.ktor:ktor-client-android:3.3.0")
+    implementation("io.github.jan-tennert.supabase:realtime-kt:3.2.4")
+    implementation("io.ktor:ktor-client-okhttp:3.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
