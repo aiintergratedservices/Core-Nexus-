@@ -25,3 +25,6 @@ Kortana runs in Termux with K3 and PM2-managed services. Its existing provider c
 ## Stop conditions
 
 If discovery finds no documented or safely callable Kortana interface, stop and report the missing interface. Do not invent an endpoint, scrape private process memory, expose internal ports, or change Kortana's architecture to force compatibility.
+
+
+The integrated Android build also includes the free AI Identity Creator and the current owner-managed gateway controls. Verify both Android CI and gateway conformance CI before merging this branch.
