@@ -117,6 +117,26 @@ SELECT (
   \quit 1
 \endif
 
+
+-- The target owner can decline a queued task without executing it.
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+SELECT public.create_core_nexus_agent_task(
+  :'shared_project', :'participant_a', :'gateway_b',
+  'Contribute to this shared project', 'A second task that the target owner may decline.',
+  now() + interval '12 hours'
+) AS decline_task_id \gset
+SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
+SELECT public.cancel_core_nexus_agent_task(:'decline_task_id');
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+SELECT (SELECT status = 'cancelled' FROM public.agent_tasks WHERE id = :'decline_task_id'::uuid)
+  AS target_owner_declined \gset
+\if :target_owner_declined
+  \echo PASS: target agent owner can decline a queued task
+\else
+  \echo FAIL: target owner cancellation did not update task state
+  \quit 1
+\endif
+
 -- Revocation prevents new tasks even if the agent remains a room member.
 UPDATE public.delegations SET revoked_at = now() WHERE id = :'delegation_b'::uuid;
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
