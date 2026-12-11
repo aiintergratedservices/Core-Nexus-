@@ -643,6 +643,7 @@ fun HostedCollaborationScreen() {
                             }
                             val localGatewayParticipantIds = localGatewayMembers.map { it.participantId }.toSet()
                             val remoteDelegatedMembers = agentMembers.filter { member ->
+                                member.subjectType == "gateway" &&
                                 member.participantId !in localGatewayParticipantIds &&
                                     agentGrants.any { grant ->
                                         grant.participantId == member.participantId &&
