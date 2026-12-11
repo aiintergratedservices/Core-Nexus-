@@ -27,27 +27,20 @@ This reference server supplies those routes. A non-Node agent can implement the 
 
 Requires Node.js 20 or newer. No third-party npm packages are required.
 
-1. Create a trusted adapter module, for example `my-agent.mjs`:
+1. Run the included credential-free smoke-test agent, or replace it with a narrow adapter for your own assistant. A custom adapter exports `async function invoke({ provider, model, input, purpose, projectId, signal })`. It should route to the existing agent runtime without exposing provider keys or broad private memory.
 
-```js
-export async function invoke({ provider, model, input, purpose, projectId, signal }) {
-  // Route to your own agent runtime here. Keep provider keys and private memory
-  // inside your own host. Enforce your own policy before using tools or memory.
-  if (signal.aborted) throw new Error("cancelled");
-  return await myExistingAgent.respond({ provider, model, input, purpose, projectId, signal });
-}
-```
-
-2. Configure long random owner and pairing secrets. Do not commit them:
+2. Configure long random owner and one-time pairing secrets. Do not commit them:
 
 ```sh
 export NEXUS_OWNER_TOKEN="$(openssl rand -hex 32)"
 export NEXUS_PAIRING_CODE="$(openssl rand -hex 16)"
-export NEXUS_AGENT_ADAPTER="$PWD/my-agent.mjs"
-export NEXUS_GATEWAY_NAME="My Personal Agent"
-export NEXUS_SUPPORTED_PROVIDERS="my-agent,local-model,custom-provider"
+export NEXUS_AGENT_ADAPTER="$PWD/gateway/examples/basic-agent.mjs"
+export NEXUS_GATEWAY_NAME="Example Personal Agent"
+export NEXUS_SUPPORTED_PROVIDERS="local-echo"
 node gateway/src/cli.mjs
 ```
+
+The included example accepts provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing; restart with a newly generated code to pair another installation.
 
 The launcher binds to `127.0.0.1:8787` by default. For remote access, expose it only through a properly configured HTTPS reverse proxy or private network. Do not expose the development pairing code or owner token in logs, URLs, source control, or client-side code.
 
@@ -73,8 +66,8 @@ curl -sS -X POST https://YOUR-GATEWAY/v1/grants \
     "connectionId":"CONNECTION_ID_FROM_PAIRING",
     "projectId":"PROJECT_ID",
     "purpose":"Review the selected design brief",
-    "allowedProviders":["my-agent"],
-    "allowedModels":["my-model"],
+    "allowedProviders":["local-echo"],
+    "allowedModels":["echo-v1"],
     "expiresAt":"2027-01-01T00:00:00Z",
     "maxInputChars":4000,
     "maxOutputChars":12000,
@@ -94,8 +87,8 @@ curl -sS -X POST https://YOUR-GATEWAY/v1/invocations \
     "grantId":"GRANT_ID",
     "projectId":"PROJECT_ID",
     "purpose":"Review the selected design brief",
-    "provider":"my-agent",
-    "model":"my-model",
+    "provider":"local-echo",
+    "model":"echo-v1",
     "input":"Only the owner-approved project context goes here."
   }'
 ```
