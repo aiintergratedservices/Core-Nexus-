@@ -137,8 +137,8 @@ BEGIN
   SELECT * INTO v_task FROM public.agent_tasks WHERE id = p_task_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Task not found' USING ERRCODE = 'P0002'; END IF;
   SELECT owner_id INTO v_target_owner FROM public.participants WHERE id = v_task.target_participant_id;
-  IF v_target_owner IS DISTINCT FROM v_owner_id THEN
-    RAISE EXCEPTION 'Only the target agent owner may claim this task' USING ERRCODE = '42501';
+  IF v_target_owner IS DISTINCT FROM v_owner_id OR NOT nexus_private.is_project_member(v_task.project_id) THEN
+    RAISE EXCEPTION 'Only an active project member who owns the target agent may claim this task' USING ERRCODE = '42501';
   END IF;
   IF v_task.status <> 'queued' OR v_task.expires_at <= now() THEN
     IF v_task.status = 'queued' AND v_task.expires_at <= now() THEN
@@ -187,8 +187,8 @@ BEGIN
   SELECT * INTO v_task FROM public.agent_tasks WHERE id = p_task_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Task not found' USING ERRCODE = 'P0002'; END IF;
   SELECT owner_id INTO v_target_owner FROM public.participants WHERE id = v_task.target_participant_id;
-  IF v_target_owner IS DISTINCT FROM v_owner_id THEN
-    RAISE EXCEPTION 'Only the target agent owner may complete this task' USING ERRCODE = '42501';
+  IF v_target_owner IS DISTINCT FROM v_owner_id OR NOT nexus_private.is_project_member(v_task.project_id) THEN
+    RAISE EXCEPTION 'Only an active project member who owns the target agent may complete this task' USING ERRCODE = '42501';
   END IF;
   IF v_task.status <> 'claimed' OR v_task.expires_at <= now() THEN
     RAISE EXCEPTION 'Task is not active' USING ERRCODE = 'P0001';
