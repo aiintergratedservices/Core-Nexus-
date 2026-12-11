@@ -333,3 +333,49 @@ test("encrypted persistence survives restart without storing bearer or owner sec
   assert.equal(invocation.status, 200);
   assert.equal((await invocation.json()).output, "persisted agent: selected task context");
 });
+
+test("generic HTTP adapter maps an agent-native task without vendor assumptions", async (t) => {
+  const previousEndpoint = process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+  const previousToken = process.env.NEXUS_AGENT_HTTP_TOKEN;
+  t.after(() => {
+    if (previousEndpoint === undefined) delete process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+    else process.env.NEXUS_AGENT_HTTP_ENDPOINT = previousEndpoint;
+    if (previousToken === undefined) delete process.env.NEXUS_AGENT_HTTP_TOKEN;
+    else process.env.NEXUS_AGENT_HTTP_TOKEN = previousToken;
+  });
+  process.env.NEXUS_AGENT_HTTP_ENDPOINT = "http://127.0.0.1:9000/task";
+  process.env.NEXUS_AGENT_HTTP_TOKEN = "local-agent-token";
+  const bridge = await import("../examples/http-agent-adapter.mjs?test=" + randomUUID());
+  let sentBody;
+  const fetchMock = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), "http://127.0.0.1:9000/task");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.authorization, "Bearer local-agent-token");
+    sentBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({ output: "Independent agent response" }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  });
+  const output = await bridge.invoke({
+    invocationId: "invocation-123", capability: "research", provider: null, model: null,
+    input: "Only this project task", purpose: "Research this project", projectId: "project-123",
+    signal: new AbortController().signal
+  });
+  assert.equal(output, "Independent agent response");
+  assert.equal(sentBody.capability, "research");
+  assert.equal(sentBody.prompt, "Only this project task");
+  assert.equal(sentBody.projectId, "project-123");
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test("generic HTTP adapter rejects insecure remote endpoints and URL credentials", async (t) => {
+  const previousEndpoint = process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+  t.after(() => {
+    if (previousEndpoint === undefined) delete process.env.NEXUS_AGENT_HTTP_ENDPOINT;
+    else process.env.NEXUS_AGENT_HTTP_ENDPOINT = previousEndpoint;
+  });
+  process.env.NEXUS_AGENT_HTTP_ENDPOINT = "http://agent.example.com/task";
+  await assert.rejects(import("../examples/http-agent-adapter.mjs?test=" + randomUUID()), /must use HTTPS/);
+  process.env.NEXUS_AGENT_HTTP_ENDPOINT = "https://user:password@agent.example.com/task";
+  await assert.rejects(import("../examples/http-agent-adapter.mjs?test=" + randomUUID()), /must not contain credentials/);
+});
