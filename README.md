@@ -75,7 +75,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 - [Universal voice contract](docs/UNIVERSAL-VOICE.md)
 - [Threat model](docs/THREAT-MODEL.md)
 - [Test and release gates](docs/TEST-AND-RELEASE-GATES.md)
-- [Market and business plan](docs/MARKET-AND-BUSINESS-PLAN.md)
+- [Market and business plan](docs/MARKET-AND-BUSINESS-PLAN.md)\n- [Contributing guide](CONTRIBUTING.md)\n- [Security policy](SECURITY.md)\n- [.env.example](.env.example)
 - [Hosted API setup](server/README.md)
 - [Supabase migrations](supabase/README.md)
 
