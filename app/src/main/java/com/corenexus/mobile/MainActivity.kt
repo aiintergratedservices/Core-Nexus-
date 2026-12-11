@@ -195,27 +195,35 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
 @Composable
 private fun CollectiveScreen(runtime: RoomRuntime) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val initialScope = remember(context) {
+        GatewayConnectionStore(context).load().firstOrNull { it.grantId.isNotBlank() }
+    }
     val messages = remember { mutableStateListOf<String>().apply { addAll(runtime.messages.loadMessages()) } }
     val events = remember { mutableStateListOf<String>() }
     var prompt by remember { mutableStateOf("") }
+    var projectId by rememberSaveable { mutableStateOf(initialScope?.projectId.orEmpty()) }
+    var taskPurpose by rememberSaveable { mutableStateOf(initialScope?.purpose ?: "Participate in this project room") }
     var critique by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var remoteStatus by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf(ConvergencePhase.IDLE) }
 
     PageColumn(
         "Shared project room",
-        "This panel runs on the device with the fake provider. Replies are labeled. Nothing is uploaded."
+        "Run the local panel or invite your already-authorized remote agents into this device-local room. Hosted room synchronization is still in development."
     ) {
-        Panel("Convergence", "Phase: ${phase.name}. Events appear only when a panel actually runs.")
+        Panel("Convergence", "Phase: ${phase.name}. Local events appear only when a panel actually runs.")
         if (events.isEmpty()) {
-            Text("No orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
+            Text("No local orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
             events.takeLast(8).forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (remoteStatus.isNotBlank()) Panel("Remote agent round", remoteStatus)
         if (messages.isEmpty()) {
-            Text("No local messages yet.", style = MaterialTheme.typography.bodyMedium)
+            Text("No room messages yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
             messages.takeLast(12).forEach { message ->
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -224,15 +232,34 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             }
         }
         OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it.take(4000) },
+            value = projectId,
+            onValueChange = { projectId = it.take(128) },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Ask the enabled agents") },
+            label = { Text("Project ID (must match each agent grant)") },
+            singleLine = true,
+            enabled = !running
+        )
+        OutlinedTextField(
+            value = taskPurpose,
+            onValueChange = { taskPurpose = it.take(500) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Exact approved task purpose") },
+            enabled = !running
+        )
+        Text(
+            "Remote agents are called only when their saved owner-approved grant matches both fields exactly. Configure grants in Personal Agent Gateway first.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it.take(4_000) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Task for the local panel or authorized agents") },
             minLines = 2,
             enabled = !running
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Include critique", modifier = Modifier.weight(1f))
+            Text("Include critique in local panel", modifier = Modifier.weight(1f))
             Switch(checked = critique, onCheckedChange = { critique = it }, enabled = !running)
         }
         Button(
@@ -250,7 +277,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                         phase = runtime.convergence.currentPhase()
                         prompt = ""
                     } catch (err: Exception) {
-                        error = err.message ?: "Panel failed"
+                        error = err.message ?: "Local panel failed"
                         phase = ConvergencePhase.ERROR
                     } finally {
                         running = false
@@ -259,10 +286,37 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             },
             enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (running) "Running panel..." else "Run local panel") }
+        ) { Text(if (running) "Running local panel..." else "Run local panel") }
+        Button(
+            onClick = {
+                val asked = prompt.trim()
+                running = true
+                error = null
+                remoteStatus = ""
+                scope.launch {
+                    try {
+                        val results = runtime.runAuthorizedAgents(asked, projectId, taskPurpose)
+                        require(results.isNotEmpty()) { "No connected agents have a saved grant for this exact project and purpose." }
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                        val completed = results.count { it.status == "ok" }
+                        val skipped = results.count { it.status == "skipped" }
+                        val failed = results.count { it.status == "error" }
+                        remoteStatus = "Parallel round: $completed contributed, $failed failed, $skipped skipped. Each contribution remains attributed to its agent."
+                        prompt = ""
+                    } catch (err: Exception) {
+                        error = err.message ?: "Remote agent round failed"
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = prompt.isNotBlank() && projectId.isNotBlank() && taskPurpose.isNotBlank() && !running,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (running) "Agents responding..." else "Ask authorized connected agents") }
         Text("Owner decision", fontWeight = FontWeight.Bold)
         Text(
-            "Accept, revise, or reject. This stays on the phone. It does not call a model or change a server.",
+            "Accept, revise, or reject. This is recorded as the human decision; agents never decide for you.",
             style = MaterialTheme.typography.bodySmall
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,13 +338,14 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 runtime.convergence.clear()
                 messages.clear()
                 events.clear()
+                remoteStatus = ""
                 phase = ConvergencePhase.IDLE
             },
             enabled = messages.isNotEmpty() && !running,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Clear local conversation") }
         Text(
-            "Local-only alpha: stored on this device, not encrypted, not shared. Do not enter secrets.",
+            "This alpha stores room history on this device only; it is not encrypted or synced across devices. Remote agents receive only the task input allowed by their own active grants. Do not enter secrets.",
             style = MaterialTheme.typography.labelSmall
         )
     }
