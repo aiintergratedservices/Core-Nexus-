@@ -1,0 +1,364 @@
+package com.corenexus.mobile.data
+
+import com.corenexus.mobile.BuildConfig
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+
+data class HostedProject(
+    val id: String,
+    val name: String,
+    val description: String,
+    val createdAt: String
+)
+
+data class HostedInvitation(
+    val id: String,
+    val projectId: String,
+    val role: String,
+    val expiresAt: String
+)
+
+data class HostedParticipant(
+    val id: String,
+    val displayName: String,
+    val subjectType: String
+)
+
+data class HostedMessage(
+    val id: String,
+    val participantId: String,
+    val kind: String,
+    val content: String,
+    val createdAt: String
+)
+
+data class HostedMember(
+    val participantId: String,
+    val displayName: String,
+    val subjectType: String,
+    val role: String,
+    val externalSubject: String = ""
+)
+
+data class HostedDelegation(
+    val id: String,
+    val participantId: String,
+    val purpose: String,
+    val allowedActions: List<String>,
+    val expiresAt: String,
+    val revokedAt: String?
+)
+
+class HostedApiException(val statusCode: Int, message: String) : Exception(message)
+
+class HostedApiClient(
+    private val supabase: SupabaseClient,
+    private val baseUrl: String = BuildConfig.NEXUS_API_BASE_URL
+) {
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 1_000_000
+
+        fun isConfigured(): Boolean = isSecureBaseUrl(BuildConfig.NEXUS_API_BASE_URL)
+
+        internal fun isSecureBaseUrl(value: String): Boolean = try {
+            val uri = URI(value.trim())
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null &&
+                uri.fragment == null && (uri.path.isEmpty() || uri.path == "/")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun registerGatewayParticipant(projectId: String, gatewayId: String, displayName: String): String {
+        requireUuid(projectId)
+        require(gatewayId.isNotBlank() && gatewayId.length <= 256)
+        require(displayName.isNotBlank() && displayName.length <= 120)
+        val response = request(
+            "POST", "/projects/$projectId/gateway-participants",
+            JSONObject().put("gatewayId", gatewayId).put("displayName", displayName)
+        )
+        return response.getString("participantId")
+    }
+
+    suspend fun currentParticipant(): HostedParticipant {
+        val item = request("GET", "/me").getJSONObject("participant")
+        return HostedParticipant(
+            id = item.getString("id"),
+            displayName = item.optString("display_name"),
+            subjectType = item.optString("subject_type")
+        )
+    }
+
+    suspend fun listMembers(projectId: String): List<HostedMember> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/members")
+        val array = response.optJSONArray("members") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val participant = item.optJSONObject("participants") ?: JSONObject()
+            HostedMember(
+                participantId = participant.optString("id"),
+                displayName = participant.optString("display_name", "Participant"),
+                subjectType = participant.optString("subject_type", "human"),
+                role = item.optString("role", "contributor"),
+                externalSubject = participant.optString("external_subject")
+            )
+        }
+    }
+
+    suspend fun listMessages(projectId: String): List<HostedMessage> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/messages")
+        val array = response.optJSONArray("messages") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedMessage(
+                id = item.optString("id"),
+                participantId = item.optString("participant_id"),
+                kind = item.optString("kind"),
+                content = item.optString("content"),
+                createdAt = item.optString("created_at")
+            )
+        }
+    }
+
+    suspend fun postMessage(projectId: String, participantId: String, content: String): HostedMessage =
+        postAttributedMessage(projectId, participantId, content, "human", JSONObject().put("source", "android"))
+
+    suspend fun postAgentMessage(
+        projectId: String,
+        participantId: String,
+        content: String,
+        gatewayId: String,
+        purpose: String
+    ): HostedMessage = postAttributedMessage(
+        projectId,
+        participantId,
+        content,
+        "agent",
+        JSONObject()
+            .put("source", "personal-agent-gateway")
+            .put("gatewayId", gatewayId)
+            .put("purpose", purpose)
+    )
+
+    private suspend fun postAttributedMessage(
+        projectId: String,
+        participantId: String,
+        content: String,
+        kind: String,
+        provenance: JSONObject
+    ): HostedMessage {
+        requireUuid(projectId)
+        requireUuid(participantId)
+        require(kind == "human" || kind == "agent")
+        require(content.isNotBlank() && content.length <= 100_000) { "Message must be 1–100,000 characters." }
+        val response = request(
+            "POST", "/projects/$projectId/messages",
+            JSONObject()
+                .put("participantId", participantId)
+                .put("kind", kind)
+                .put("content", content)
+                .put("provenance", provenance)
+        )
+        val item = response.getJSONObject("message")
+        return HostedMessage(
+            id = item.getString("id"),
+            participantId = item.getString("participant_id"),
+            kind = item.getString("kind"),
+            content = item.getString("content"),
+            createdAt = item.getString("created_at")
+        )
+    }
+
+    suspend fun listDelegations(projectId: String): List<HostedDelegation> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/delegations")
+        val array = response.optJSONArray("delegations") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val actions = item.optJSONArray("allowed_actions") ?: JSONArray()
+            HostedDelegation(
+                id = item.optString("id"),
+                participantId = item.optString("subject_participant_id"),
+                purpose = item.optString("purpose"),
+                allowedActions = (0 until actions.length()).map { actions.optString(it) },
+                expiresAt = item.optString("expires_at"),
+                revokedAt = item.optString("revoked_at").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    suspend fun createDelegation(
+        projectId: String,
+        participantId: String,
+        purpose: String,
+        allowedActions: List<String>,
+        dataReferences: List<String>,
+        expiresAt: String
+    ): HostedDelegation {
+        requireUuid(projectId)
+        requireUuid(participantId)
+        require(purpose.isNotBlank() && purpose.length <= 500)
+        val supported = setOf("read_selected_context", "contribute", "critique", "invoke_provider")
+        require(allowedActions.isNotEmpty() && allowedActions.size <= 4 && allowedActions.all { it in supported })
+        require(dataReferences.size <= 50)
+        val response = request(
+            "POST", "/projects/$projectId/delegations",
+            JSONObject()
+                .put("subjectParticipantId", participantId)
+                .put("purpose", purpose.trim())
+                .put("allowedActions", JSONArray(allowedActions))
+                .put("dataReferences", JSONArray(dataReferences))
+                .put("providerAllowlist", JSONArray())
+                .put("expiresAt", expiresAt)
+                .put("consentReceipt", JSONObject().put("approvedInApp", true).put("approvedAt", java.time.Instant.now().toString()))
+        )
+        val item = response.getJSONObject("delegation")
+        return HostedDelegation(
+            id = item.getString("id"),
+            participantId = item.getString("subject_participant_id"),
+            purpose = item.getString("purpose"),
+            allowedActions = allowedActions,
+            expiresAt = item.getString("expires_at"),
+            revokedAt = null
+        )
+    }
+
+    suspend fun revokeDelegation(delegationId: String) {
+        requireUuid(delegationId)
+        request("POST", "/delegations/$delegationId/revoke")
+    }
+
+    private fun requireUuid(value: String) {
+        require(runCatching { java.util.UUID.fromString(value).toString() == value.lowercase() }.getOrDefault(false)) {
+            "A valid resource ID is required."
+        }
+    }
+
+    suspend fun listProjects(): List<HostedProject> {
+        val response = request("GET", "/projects")
+        val array = response.optJSONArray("projects") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedProject(
+                id = item.optString("id"),
+                name = item.optString("name"),
+                description = item.optString("description"),
+                createdAt = item.optString("created_at")
+            )
+        }
+    }
+
+    suspend fun listPendingInvitations(): List<HostedInvitation> {
+        val response = request("GET", "/invitations")
+        val array = response.optJSONArray("invitations") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedInvitation(
+                id = item.optString("id"),
+                projectId = item.optString("project_id"),
+                role = item.optString("role"),
+                expiresAt = item.optString("expires_at")
+            )
+        }
+    }
+
+    suspend fun createProject(name: String, description: String = ""): HostedProject {
+        require(name.isNotBlank() && name.length <= 120)
+        val response = request(
+            "POST", "/projects",
+            JSONObject().put("name", name.trim()).put("description", description.take(4000))
+        )
+        val item = response.getJSONObject("project")
+        return HostedProject(
+            item.getString("id"), item.getString("name"),
+            item.optString("description"), item.optString("created_at")
+        )
+    }
+
+    suspend fun createInvitation(projectId: String, inviteeAuthSubject: String, role: String = "contributor"): HostedInvitation {
+        require(role in setOf("contributor", "observer"))
+        val response = request(
+            "POST", "/projects/$projectId/invitations",
+            JSONObject().put("inviteeAuthSubject", inviteeAuthSubject).put("role", role)
+        )
+        val item = response.getJSONObject("invitation")
+        return HostedInvitation(
+            item.getString("id"), item.getString("project_id"),
+            item.getString("role"), item.getString("expires_at")
+        )
+    }
+
+    suspend fun acceptInvitation(
+        invitationId: String,
+        displayName: String,
+        subjectType: String = "human",
+        externalSubject: String? = null
+    ): String {
+        val body = JSONObject()
+            .put("displayName", displayName.trim())
+            .put("subjectType", subjectType)
+        externalSubject?.takeIf { it.isNotBlank() }?.let { body.put("externalSubject", it.trim()) }
+        return request("POST", "/invitations/$invitationId/accept", body).getString("participantId")
+    }
+
+    private suspend fun request(method: String, path: String, body: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            require(isSecureBaseUrl(baseUrl)) { "Set NEXUS_API_BASE_URL to the deployed HTTPS API origin." }
+            require(path.startsWith("/") && !path.contains("..")) { "Invalid API path." }
+            val token = supabase.auth.currentAccessTokenOrNull()
+                ?: throw HostedApiException(401, "Sign in before accessing hosted collaboration.")
+            val connection = URL(baseUrl.trimEnd('/') + "/api/v1" + path).openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = method
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 20_000
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("Authorization", "Bearer $token")
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val output = ByteArrayOutputStream()
+                stream?.use { input ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_RESPONSE_BYTES) {
+                            throw HostedApiException(502, "The hosted API response exceeded the size limit.")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                }
+                val text = String(output.toByteArray(), Charsets.UTF_8)
+                val json = if (text.isBlank()) JSONObject() else runCatching { JSONObject(text) }
+                    .getOrElse { throw HostedApiException(502, "The hosted API returned an invalid response.") }
+                if (status !in 200..299) {
+                    val message = json.optJSONObject("error")?.optString("message")
+                        ?.takeIf { it.isNotBlank() } ?: "Hosted API request failed ($status)."
+                    throw HostedApiException(status, message.take(240))
+                }
+                json
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+}
