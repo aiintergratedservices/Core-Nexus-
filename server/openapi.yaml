@@ -41,7 +41,7 @@ paths:
         '200': {description: Attributed project messages}
         '403': {description: Membership denied}
     post:
-      description: Append a human or delegated agent contribution. Messages are immutable to authenticated clients.
+      description: Append a human or delegated agent contribution. Coordinator/system records are backend-owned; messages are immutable to authenticated clients.
       requestBody:
         required: true
         content:
@@ -51,7 +51,7 @@ paths:
               required: [participantId, kind, content]
               properties:
                 participantId: {type: string, format: uuid}
-                kind: {type: string, enum: [human, agent, coordinator, system]}
+                kind: {type: string, enum: [human, agent]}
                 content: {type: string, minLength: 1, maxLength: 100000}
                 provenance: {type: object}
       responses:

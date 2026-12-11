@@ -11,7 +11,7 @@ type ApiDependencies = {
 const MAX_BODY_BYTES = 100_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTIONS = new Set(["read_selected_context", "contribute", "critique", "invoke_provider"]);
-const MESSAGE_KINDS = new Set(["human", "agent", "coordinator", "system"]);
+const MESSAGE_KINDS = new Set(["human", "agent"]);
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
