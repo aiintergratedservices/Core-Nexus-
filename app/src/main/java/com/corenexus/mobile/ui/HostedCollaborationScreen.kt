@@ -195,6 +195,7 @@ fun HostedCollaborationScreen() {
     LaunchedEffect(selectedProjectId, signedIn) {
         voiceSession = null
         voiceConsentStatus = ""
+        voiceConsentLoaded = false
         voiceTranscription = false
         voiceTranslation = false
         voiceSynthesis = false
