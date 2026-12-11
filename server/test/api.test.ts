@@ -89,9 +89,9 @@ test("a project member can register their existing local gateway as a room parti
     "POST",
     "/api/v1/projects/44444444-4444-4444-8444-444444444444/gateway-participants",
     {
-      authorization: "Bearer user-jwt",
-      body: { gatewayId: "kortana-gateway", displayName: "Kortana" }
-    }
+      authorization: "Bearer user-jwt"
+    },
+    { gatewayId: "kortana-gateway", displayName: "Kortana" }
   ), res);
   assert.equal(state.status, 201);
   assert.deepEqual(state.body, {
