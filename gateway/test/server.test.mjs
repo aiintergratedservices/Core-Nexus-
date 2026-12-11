@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createGatewayServer } from "../src/server.mjs";
+
+const OWNER = "owner-token-for-tests-only-0123456789";
+const PAIR = "pairing-code-for-tests";
+const baseGrant = (connectionId) => ({
+  connectionId,
+  projectId: "project-123",
+  purpose: "Review the selected design brief",
+  allowedProviders: ["kortana-local", "custom-provider"],
+  allowedModels: ["agent-v1", "local-model"],
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  maxInputChars: 2000,
+  maxOutputChars: 4000,
+  maxInvocations: 10
+});
+
+async function fixture(t) {
+  const calls = [];
+  const gateway = createGatewayServer({
+    displayName: "Test Personal Agent",
+    supportedProviders: ["*"],
+    agent: { invoke: async (request) => { calls.push(request); return `handled by ${request.provider}/${request.model}: ${request.input}`; } },
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  const address = gateway.server.address();
+  const origin = `http://127.0.0.1:${address.port}`;
+  t.after(async () => gateway.close());
+  const request = async (path, { method = "GET", token, body } = {}) => fetch(origin + path, {
+    method,
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(body ? { "content-type": "application/json" } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const pairResponse = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  assert.equal(pairResponse.status, 201);
+  const paired = await pairResponse.json();
+  const grantResponse = await request("/v1/grants", { method: "POST", token: OWNER, body: baseGrant(paired.connectionId) });
+  assert.equal(grantResponse.status, 201);
+  const grant = await grantResponse.json();
+  return { request, paired, grant, calls, gateway };
+}
+
+test("discovery is public and exposes no credential material", async (t) => {
+  const { request } = await fixture(t);
+  const response = await request("/.well-known/personal-agent-gateway");
+  assert.equal(response.status, 200);
+  const doc = await response.json();
+  assert.equal(doc.contractVersion, "1.0");
+  assert.deepEqual(doc.capabilities, ["provider.invoke"]);
+  assert.equal(JSON.stringify(doc).includes(OWNER), false);
+  assert.equal(JSON.stringify(doc).includes(PAIR), false);
+});
+
+test("any provider-neutral agent adapter can receive an explicitly granted invocation", async (t) => {
+  const { request, paired, grant, calls } = await fixture(t);
+  const requestId = randomUUID();
+  const response = await request("/v1/invocations", {
+    method: "POST",
+    token: paired.accessToken,
+    body: {
+      requestId, grantId: grant.grantId, projectId: "project-123",
+      purpose: "Review the selected design brief", provider: "kortana-local",
+      model: "agent-v1", input: "Review this one selected brief."
+    }
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, "completed");
+  assert.match(result.output, /kortana-local\/agent-v1/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input, "Review this one selected brief.");
+});
+
+test("rejects replayed request identifiers", async (t) => {
+  const { request, paired, grant } = await fixture(t);
+  const body = {
+    requestId: randomUUID(), grantId: grant.grantId, projectId: "project-123",
+    purpose: "Review the selected design brief", provider: "custom-provider",
+    model: "local-model", input: "One request."
+  };
+  const first = await request("/v1/invocations", { method: "POST", token: paired.accessToken, body });
+  const second = await request("/v1/invocations", { method: "POST", token: paired.accessToken, body });
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 409);
+});
+
+test("denies cross-project use and provider/model expansion", async (t) => {
+  const { request, paired, grant } = await fixture(t);
+  const base = {
+    requestId: randomUUID(), grantId: grant.grantId, projectId: "another-project",
+    purpose: "Review the selected design brief", provider: "custom-provider",
+    model: "local-model", input: "Do not leak this."
+  };
+  const crossProject = await request("/v1/invocations", { method: "POST", token: paired.accessToken, body: base });
+  assert.equal(crossProject.status, 403);
+  const wrongProvider = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: { ...base, requestId: randomUUID(), projectId: "project-123", provider: "unapproved-provider" }
+  });
+  assert.equal(wrongProvider.status, 403);
+});
+
+test("owner revocation blocks the next invocation", async (t) => {
+  const { request, paired, grant } = await fixture(t);
+  const revoked = await request(`/v1/grants/${grant.grantId}/revoke`, { method: "POST", token: OWNER });
+  assert.equal(revoked.status, 200);
+  const invocation = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), grantId: grant.grantId, projectId: "project-123",
+      purpose: "Review the selected design brief", provider: "kortana-local",
+      model: "agent-v1", input: "This must be denied."
+    }
+  });
+  assert.equal(invocation.status, 403);
+});
+
+test("rejects unauthenticated invocation and unapproved pairing", async (t) => {
+  const { request } = await fixture(t);
+  const pairing = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: "wrong-code" } });
+  assert.equal(pairing.status, 401);
+  const invocation = await request("/v1/invocations", { method: "POST", body: {} });
+  assert.equal(invocation.status, 401);
+});
