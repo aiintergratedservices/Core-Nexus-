@@ -408,7 +408,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         if (action === "complete" && !boundedText(body.output, 100000)) {
           return invalid(res, "Agent output must contain 1 to 100,000 characters.");
         }
-        if (action === "fail" && !boundedText(body.failureCode, 64)) {
+        if (action === "fail" && (typeof body.failureCode !== "string" || !/^[a-z0-9_]{1,64}$/i.test(body.failureCode))) {
           return invalid(res, "A short failure code is required; do not submit private exception text.");
         }
         const rpcByAction: Record<string, { name: string; args: Record<string, unknown> }> = {
