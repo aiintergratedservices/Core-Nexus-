@@ -1,28 +1,31 @@
 package com.corenexus.mobile
 
-import android.os.Bundle
 import android.content.Context
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.corenexus.mobile.data.LocalRoomStore
+import com.corenexus.mobile.model.AgentConfig
+import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusTheme
+import com.corenexus.mobile.ui.RoomRuntime
+import kotlinx.coroutines.launch
 
 private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
@@ -44,7 +47,7 @@ private const val KEY_THEME = "theme_v1"
 
 private fun loadTheme(context: Context): NexusTheme {
     val saved = context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getString(KEY_THEME, null)
-    return NexusTheme.values().firstOrNull { it.name == saved } ?: NexusTheme.BLUE_MARBLE
+    return NexusTheme.entries.firstOrNull { it.name == saved } ?: NexusTheme.BLUE_MARBLE
 }
 
 private fun saveTheme(context: Context, theme: NexusTheme) {
@@ -65,11 +68,11 @@ private fun NexusApp() {
     val context = LocalContext.current
     var page by remember { mutableStateOf(Page.HOME) }
     var theme by remember { mutableStateOf(loadTheme(context)) }
-    // rememberSaveable keeps consent switches across rotation; they reset on app restart by design.
     var transcription by rememberSaveable { mutableStateOf(false) }
     var translation by rememberSaveable { mutableStateOf(false) }
     var synthesis by rememberSaveable { mutableStateOf(false) }
     var dubbing by rememberSaveable { mutableStateOf(false) }
+    val runtime = remember(context) { RoomRuntime(context) }
     val dark = theme.isDark
     val scheme = themeColors(theme)
     MaterialTheme(colorScheme = scheme) {
@@ -80,27 +83,34 @@ private fun NexusApp() {
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
-                            icon = { Icon(when(item) {
-                                Page.HOME -> Icons.Default.Home
-                                Page.ROOM -> Icons.Default.Groups
-                                Page.AGENTS -> Icons.Default.Psychology
-                                Page.GATEWAY -> Icons.Default.Hub
-                                Page.VOICE -> Icons.Default.Translate
-                                Page.SETTINGS -> Icons.Default.Settings
-                            }, contentDescription = item.label) },
+                            icon = {
+                                Icon(
+                                    when (item) {
+                                        Page.HOME -> Icons.Default.Home
+                                        Page.ROOM -> Icons.Default.Groups
+                                        Page.AGENTS -> Icons.Default.Psychology
+                                        Page.GATEWAY -> Icons.Default.Hub
+                                        Page.VOICE -> Icons.Default.Translate
+                                        Page.SETTINGS -> Icons.Default.Settings
+                                    },
+                                    contentDescription = item.label
+                                )
+                            },
                             label = { Text(item.label) }
                         )
                     }
                 }
             }
         ) { padding ->
-            Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(scheme.background, if (dark) scheme.surface else Color(0xFFD3E8FF)))
-            ).padding(padding)) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(scheme.background, if (dark) scheme.surface else Color(0xFFD3E8FF)))
+                ).padding(padding)
+            ) {
                 when (page) {
                     Page.HOME -> HomeScreen(onOpen = { page = it })
-                    Page.ROOM -> CollectiveScreen()
-                    Page.AGENTS -> AgentsScreen()
+                    Page.ROOM -> CollectiveScreen(runtime)
+                    Page.AGENTS -> AgentsScreen(runtime)
                     Page.GATEWAY -> GatewayScreen()
                     Page.VOICE -> VoiceScreen(
                         transcription, { transcription = it },
@@ -120,7 +130,10 @@ private fun NexusApp() {
 
 @Composable
 private fun PageColumn(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Text("CORE NEXUS 6.0", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
@@ -143,50 +156,55 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
     "One conversation. Infinite possibilities.",
     "Bring people, personal agents, and AI providers into one human-owned workspace."
 ) {
-    Box(Modifier.fillMaxWidth().height(150.dp).background(
-        Brush.radialGradient(listOf(Color(0xFF79C8FF), Deep, Color(0xFF07182C)), radius = 550f),
-        RoundedCornerShape(26.dp)
-    ), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxWidth().height(150.dp).background(
+            Brush.radialGradient(listOf(Color(0xFF79C8FF), Deep, Color(0xFF07182C)), radius = 550f),
+            RoundedCornerShape(26.dp)
+        ),
+        contentAlignment = Alignment.Center
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.AllInclusive, null, tint = Gold, modifier = Modifier.size(58.dp))
             Text("CONVERGENCE", color = Color.White, fontWeight = FontWeight.Bold)
             Text("Contributions converge here", color = Color.White.copy(alpha = .8f))
         }
     }
-    Panel("Nexus Collective", "Create shared rooms and invite people or explicitly delegated personal agents.")
+    Panel("Nexus Collective", "The room runs a local fake-provider panel. Live providers and remote rooms are not connected.")
     Panel("Universal Agent Gateway", "Connect compatible assistants without exporting their provider credentials.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
-    OutlinedButton(onClick = { onOpen(Page.GATEWAY) }, modifier = Modifier.fillMaxWidth()) { Text("Connect a personal agent") }
+    OutlinedButton(onClick = { onOpen(Page.AGENTS) }, modifier = Modifier.fillMaxWidth()) { Text("Choose agents") }
 }
 
 @Composable
-private fun CollectiveScreen() {
-    val context = LocalContext.current
-    val store = remember(context) { LocalRoomStore(context) }
-    val messages = remember(store) { mutableStateListOf<String>().apply { addAll(store.loadMessages()) } }
+private fun CollectiveScreen(runtime: RoomRuntime) {
+    val scope = rememberCoroutineScope()
+    val messages = remember { mutableStateListOf<String>().apply { addAll(runtime.messages.loadMessages()) } }
+    val events = remember { mutableStateListOf<String>() }
     var prompt by remember { mutableStateOf("") }
+    var critique by rememberSaveable { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var phase by remember { mutableStateOf(ConvergencePhase.IDLE) }
 
     PageColumn(
         "Shared project room",
-        "Every contribution keeps its author identity. Private memories are never shared by default."
+        "Replies below come from the on-device fake provider. They are not live models and are not sent to other people."
     ) {
-        Panel("Project space", "Room membership, task scope, and human ownership are designed to be explicit.")
-        Panel("Convergence activity", "Golden links and information spheres will reflect real queued, responding, critique, and synthesis events when orchestration is connected.")
-        Panel("Owner decision", "The coordinator can summarize proposals, but unresolved disagreements remain visible.")
-
-        Text("On-device conversation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        if (messages.isEmpty()) {
-            Text("No local messages yet. Your first message will be saved on this device.", style = MaterialTheme.typography.bodyMedium)
+        Panel("Convergence", "Phase: ${phase.name}. Events only appear when a panel actually runs.")
+        if (events.isEmpty()) {
+            Text("No orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
-            messages.forEachIndexed { index, message ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("You · Local message ${index + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(message)
-                    }
+            events.takeLast(8).forEach { line ->
+                Text(line, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (messages.isEmpty()) {
+            Text("No local messages yet.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            messages.takeLast(12).forEach { message ->
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Text(message, Modifier.padding(12.dp))
                 }
             }
         }
@@ -194,38 +212,89 @@ private fun CollectiveScreen() {
             value = prompt,
             onValueChange = { prompt = it.take(4000) },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Message the room") },
-            minLines = 2
+            label = { Text("Ask the enabled agents") },
+            minLines = 2,
+            enabled = !running
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Include critique", modifier = Modifier.weight(1f))
+            Switch(checked = critique, onCheckedChange = { critique = it }, enabled = !running)
+        }
         Button(
             onClick = {
-                val saved = store.appendMessage(prompt)
-                messages.clear()
-                messages.addAll(saved)
-                prompt = ""
+                val asked = prompt.trim()
+                running = true
+                error = null
+                scope.launch {
+                    try {
+                        runtime.runPanel(asked, critique)
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                        events.clear()
+                        events.addAll(runtime.events().map { "${it.phase.name}: ${it.detail}" })
+                        phase = runtime.convergence.currentPhase()
+                        prompt = ""
+                    } catch (err: Exception) {
+                        error = err.message ?: "Panel failed"
+                        phase = ConvergencePhase.ERROR
+                    } finally {
+                        running = false
+                    }
+                }
             },
-            enabled = prompt.isNotBlank(),
+            enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Save message on this device") }
+        ) { Text(if (running) "Running panel…" else "Run local panel") }
         OutlinedButton(
-            onClick = { store.clear(); messages.clear() },
-            enabled = messages.isNotEmpty(),
+            onClick = {
+                runtime.messages.clear()
+                runtime.convergence.clear()
+                messages.clear()
+                events.clear()
+                phase = ConvergencePhase.IDLE
+            },
+            enabled = messages.isNotEmpty() && !running,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Clear local conversation") }
         Text(
-            "Local-only alpha: stored on this device, not sent to others, and not encrypted. Do not enter secrets or sensitive information.",
+            "Local-only alpha: stored on this device, not encrypted, not shared. Do not enter secrets.",
             style = MaterialTheme.typography.labelSmall
         )
     }
 }
 
 @Composable
-private fun AgentsScreen() = PageColumn(
-    "Your agent team",
-    "Select and configure providers. Availability is not implied by the presence of a provider name."
-) {
-    listOf("OpenAI", "Anthropic Claude", "Google Gemini", "xAI Grok", "DeepSeek", "Mistral", "Ollama / local", "Custom OpenAI-compatible").forEach {
-        Panel(it, "Provider adapter connection and credential validation are pending integration.")
+private fun AgentsScreen(runtime: RoomRuntime) {
+    var agents by remember { mutableStateOf(runtime.loadAgents()) }
+    PageColumn(
+        "Your agent team",
+        "Only the fake provider can run in this alpha. Other names are reserved slots and stay off."
+    ) {
+        agents.forEach { agent ->
+            AgentRow(agent, canToggle = agent.kind == "fake") { enabled ->
+                agents = runtime.setEnabled(agent.id, enabled)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentRow(agent: AgentConfig, canToggle: Boolean, onEnabled: (Boolean) -> Unit) {
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(agent.name, fontWeight = FontWeight.Bold)
+                Text(
+                    if (canToggle) "On-device fake · ${agent.model}" else "Not connected · ${agent.kind}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = agent.enabled && canToggle,
+                onCheckedChange = onEnabled,
+                enabled = canToggle
+            )
+        }
     }
 }
 
@@ -272,12 +341,12 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = P
     "Appearance & control",
     "Choose a visual identity. Production accessibility and persistence checks remain release gates."
 ) {
-    NexusTheme.values().forEach { choice ->
+    NexusTheme.entries.forEach { choice ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = theme == choice, onClick = { onTheme(choice) })
             Text(choice.label)
         }
     }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
-    Panel("Release status", "6.0 development build. External gateways, remote collaboration, and live voice/video are not yet enabled.")
+    Panel("Release status", "6.0 alpha. Fake-provider panel works on device. Gateways, remote rooms, and live voice are not enabled.")
 }
