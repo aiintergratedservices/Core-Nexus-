@@ -9,6 +9,7 @@ import io.github.jan.supabase.realtime.realtime
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withTimeout
@@ -28,9 +29,16 @@ class HostedRoomRealtime(private val client: SupabaseClient) {
             table = "messages"
             filter("project_id", FilterOperator.EQ, normalizedId)
         }
+        val taskInserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "agent_tasks"
+            filter("project_id", FilterOperator.EQ, normalizedId)
+        }
+        val taskUpdates = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "agent_tasks"
+            filter("project_id", FilterOperator.EQ, normalizedId)
+        }
 
-        return changes
-            .map { Unit }
+        return merge(changes.map { Unit }, taskInserts.map { Unit }, taskUpdates.map { Unit })
             .onStart {
                 withTimeout(10_000) { channel.subscribe(blockUntilSubscribed = true) }
                 onConnected()
