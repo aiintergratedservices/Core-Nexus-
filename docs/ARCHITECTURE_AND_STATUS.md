@@ -1,0 +1,51 @@
+# Core Nexus 6.0 — Provider & Orchestration Status
+
+This document describes what the code does today and what is still planned. Anything not listed under
+"Implemented" is not claimed to work.
+
+## Implemented
+
+- **Provider contract** (`data/AiProvider.kt`): `AiProvider.complete(ProviderRequest): ProviderResult`.
+  Results are a sealed `Success` / `Error`, both carrying provider id, model id, and elapsed time.
+  `ProviderRequest.toString()` redacts the API key.
+- **Shared safeguards** (`ProviderHttpGuard`): HTTPS-only endpoints, redirects disabled, 15 s connect and
+  60 s read timeouts, prompt capped at 4,000 characters, `maxTokens` range check, 256 KiB response cap,
+  network work on `Dispatchers.IO`, cancellation rethrown, and error text redacted of the active key and
+  `sk-…` / `AIza…` token patterns.
+- **Adapters**
+  - OpenAI-compatible (`ProviderClient.kt`): key in `Authorization: Bearer`, endpoint `/chat/completions`.
+  - Anthropic (`AnthropicClient.kt`): key in `x-api-key`, endpoint `/v1/messages`, text blocks concatenated.
+  - Google Gemini (`GeminiClient.kt`): key in `x-goog-api-key`, endpoint
+    `…/v1beta/models/{model}:generateContent`, model id validated, `promptFeedback.blockReason` and empty
+    candidates reported as typed errors.
+- **Provider registry** (`data/ProviderRegistry.kt`): one list of configured providers, each bound to its
+  `SecretVault` key slot. No keys are stored in code.
+- **Credentials** (`data/SecretVault.kt`): AndroidKeyStore AES/GCM. Keys are entered on the device.
+  Keys are never hardcoded, logged, or shown in UI text.
+- **Orchestrator** (`orchestration/Orchestrator.kt`): `runSingle` executes one selected provider and returns
+  an attributed `AgentTurn`. `AgentSpec` and `runAgent` reserve the slot model for multi-agent work.
+- **Collective room** (`MainActivity.kt`, `data/LocalRoomStore.kt`): choose a configured provider, send a
+  prompt, and see the user message and attributed reply in a device-local log. Failed turns are recorded as
+  typed error entries. Legacy alpha-1 history is migrated on read.
+- **Agents screen**: per-provider key entry, save, remove, and connection test.
+- **Theme**: all six `NexusTheme` values are selectable and persisted.
+
+## Tests
+
+JVM unit tests (JUnit 4, `kotlinx-coroutines-test`, `org.json`) in `app/src/test/java/com/corenexus/mobile/`:
+
+- `data/ProviderAdaptersTest.kt`: request payloads, header placement (key never in URL), response parsing,
+  Gemini block and empty-candidate handling, malformed JSON, unsafe model ids, insecure endpoints, oversized
+  prompts, transport-exception redaction, bounded response reader, `ProviderRequest.toString()` redaction.
+- `orchestration/OrchestratorTest.kt`: attribution on success and error, request pass-through.
+
+Run: `./gradlew testDebugUnitTest`
+
+## Not yet implemented
+
+- Multi-agent turns across several configured agents in one room prompt.
+- Room-level permissions, task scoping, and human approval gates.
+- Additional adapters: xAI Grok, DeepSeek, Mistral, local Ollama, custom OpenAI-compatible base URLs.
+- Streaming responses.
+- Live voice and media transport.
+- Gateway transport.
