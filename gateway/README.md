@@ -108,6 +108,10 @@ This reference runtime is a working protocol/dev server, **not a production-read
 - Pairing uses a configured owner code; production needs short-lived, one-time QR pairing, owner identity proof, and key rotation UX.
 - Deploy behind TLS, use a private network or allowlisted ingress, rotate secrets, and perform an independent security review before public multi-tenant use.
 
+## Android / Termux smoke test
+
+See [TERMUX-QUICKSTART.md](TERMUX-QUICKSTART.md) for a separate-directory smoke test on the same Android device. It uses loopback port 8787 and the example agent only; it does not modify Kortana/K3 or prove Kortana integration.
+
 ## Conformance tests
 
 ```sh
