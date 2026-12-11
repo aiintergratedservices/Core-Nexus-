@@ -60,7 +60,8 @@ data class HostedDelegation(
 data class HostedVoiceSession(
     val id: String,
     val projectId: String,
-    val createdAt: String
+    val createdAt: String,
+    val endedAt: String? = null
 )
 
 class HostedApiException(val statusCode: Int, message: String) : Exception(message)
@@ -240,6 +241,21 @@ class HostedApiClient(
         )
     }
 
+    suspend fun listVoiceSessions(projectId: String): List<HostedVoiceSession> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/voice-sessions")
+        val array = response.optJSONArray("sessions") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedVoiceSession(
+                id = item.optString("id"),
+                projectId = item.optString("project_id"),
+                createdAt = item.optString("created_at"),
+                endedAt = item.optString("ended_at").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
     suspend fun createVoiceSession(projectId: String): HostedVoiceSession {
         requireUuid(projectId)
         val item = request("POST", "/voice/sessions", JSONObject().put("projectId", projectId))
@@ -247,7 +263,8 @@ class HostedApiClient(
         return HostedVoiceSession(
             id = item.getString("id"),
             projectId = item.getString("project_id"),
-            createdAt = item.optString("created_at")
+            createdAt = item.optString("created_at"),
+            endedAt = item.optString("ended_at").takeIf { it.isNotBlank() && it != "null" }
         )
     }
 
