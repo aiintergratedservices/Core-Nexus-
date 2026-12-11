@@ -24,6 +24,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.GatewayClient
 import com.corenexus.mobile.data.GatewayDiscovery
+import com.corenexus.mobile.data.GatewayConnectionStore
+import com.corenexus.mobile.data.SavedGatewayConnection
+import com.corenexus.mobile.data.gatewayTokenKey
 import com.corenexus.mobile.data.SecretVault
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergencePhase
@@ -34,7 +37,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -321,84 +323,13 @@ private fun AgentRow(agent: AgentConfig, canToggle: Boolean, onEnabled: (Boolean
     }
 }
 
-private fun gatewayTokenKey(origin: String): String {
-    val bytes = MessageDigest.getInstance("SHA-256").digest(origin.trim().trimEnd('/').toByteArray())
-    val digest = bytes.joinToString("") { "%02x".format(it) }
-    return "gateway_access_$digest"
-}
-
-private data class SavedGatewayConnection(
-    val gatewayId: String,
-    val origin: String,
-    val connectionId: String,
-    val displayName: String,
-    val grantId: String = "",
-    val capability: String = "",
-    val provider: String = "",
-    val model: String = ""
-)
-
-private fun loadGatewayConnections(context: Context): List<SavedGatewayConnection> {
-    val prefs = context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE)
-    val raw = prefs.getString("connections_v1", null)
-    if (!raw.isNullOrBlank()) {
-        return runCatching {
-            val array = JSONArray(raw)
-            List(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                SavedGatewayConnection(
-                    gatewayId = item.optString("gatewayId"),
-                    origin = item.optString("origin"),
-                    connectionId = item.optString("connectionId"),
-                    displayName = item.optString("displayName"),
-                    grantId = item.optString("grantId"),
-                    capability = item.optString("capability"),
-                    provider = item.optString("provider"),
-                    model = item.optString("model")
-                )
-            }.filter { it.gatewayId.isNotBlank() && it.origin.isNotBlank() && it.connectionId.isNotBlank() }
-        }.getOrElse { emptyList() }
-    }
-    val origin = prefs.getString("origin", null).orEmpty()
-    val connectionId = prefs.getString("connectionId", null).orEmpty()
-    if (origin.isBlank() || connectionId.isBlank()) return emptyList()
-    return listOf(SavedGatewayConnection(
-        gatewayId = prefs.getString("gatewayId", origin).orEmpty(),
-        origin = origin,
-        connectionId = connectionId,
-        displayName = prefs.getString("displayName", "Personal Agent").orEmpty()
-    ))
-}
-
-private fun saveGatewayConnections(context: Context, connections: List<SavedGatewayConnection>) {
-    val array = JSONArray()
-    connections.forEach { item ->
-        array.put(JSONObject()
-            .put("gatewayId", item.gatewayId)
-            .put("origin", item.origin)
-            .put("connectionId", item.connectionId)
-            .put("displayName", item.displayName)
-            .put("grantId", item.grantId)
-            .put("capability", item.capability)
-            .put("provider", item.provider)
-            .put("model", item.model))
-    }
-    context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE)
-        .edit().putString("connections_v1", array.toString()).apply()
-}
-
-private fun upsertGatewayConnection(
-    connections: List<SavedGatewayConnection>,
-    updated: SavedGatewayConnection
-): List<SavedGatewayConnection> =
-    (connections.filterNot { it.gatewayId == updated.gatewayId } + updated).takeLast(50)
-
 @Composable
 private fun GatewayScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE) }
-    val initialConnections = remember(context) { loadGatewayConnections(context) }
+    val gatewayStore = remember(context) { GatewayConnectionStore(context) }
+    val initialConnections = remember(context) { gatewayStore.load() }
     var connections by remember(context) { mutableStateOf(initialConnections) }
     val initialOrigin = prefs.getString("origin", null) ?: initialConnections.firstOrNull()?.origin.orEmpty()
     var gatewayUrl by rememberSaveable { mutableStateOf(initialOrigin) }
@@ -438,6 +369,8 @@ private fun GatewayScreen() {
         accessToken = SecretVault(context).get(gatewayTokenKey(item.origin))
         connectionId = item.connectionId
         agentName = item.displayName
+        projectId = item.projectId
+        purpose = item.purpose
         grantId = item.grantId
         capability = item.capability
         provider = item.provider
@@ -453,9 +386,8 @@ private fun GatewayScreen() {
         val origin = GatewayClient.normalizeOrigin(gatewayUrl)
         val id = discovery?.gatewayId ?: connections.firstOrNull { it.origin == origin }?.gatewayId ?: origin
         val name = discovery?.displayName ?: agentName.ifBlank { "Personal Agent" }
-        val item = SavedGatewayConnection(id, origin, connectionId, name, updatedGrantId, capability, provider, model)
-        connections = upsertGatewayConnection(connections, item)
-        saveGatewayConnections(context, connections)
+        val item = SavedGatewayConnection(id, origin, connectionId, name, updatedGrantId, capability, provider, model, projectId, purpose)
+        connections = gatewayStore.upsert(item)
         prefs.edit().putString("origin", origin).putString("connectionId", connectionId)
             .putString("displayName", name).putString("gatewayId", id).apply()
     }
@@ -663,8 +595,7 @@ private fun GatewayScreen() {
                 val origin = GatewayClient.normalizeOrigin(gatewayUrl)
                 if (ownerToken.length >= 32 && connectionId.isNotBlank()) GatewayClient.revokeConnection(origin, ownerToken, connectionId)
                 SecretVault(context).remove(gatewayTokenKey(origin))
-                connections = connections.filterNot { it.origin == origin }
-                saveGatewayConnections(context, connections)
+                connections = gatewayStore.remove(origin)
                 val next = connections.firstOrNull()
                 gatewayUrl = next?.origin.orEmpty()
                 accessToken = next?.let { SecretVault(context).get(gatewayTokenKey(it.origin)) }
