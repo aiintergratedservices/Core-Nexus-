@@ -20,7 +20,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.corenexus.mobile.data.GatewayClient
+import com.corenexus.mobile.data.GatewayDiscovery
+import com.corenexus.mobile.data.GatewayConnectionStore
+import com.corenexus.mobile.data.GatewayRosterInvoker
+import com.corenexus.mobile.data.SavedGatewayConnection
+import com.corenexus.mobile.data.gatewayTokenKey
+import com.corenexus.mobile.data.SecretVault
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.AgentIdentity
 import com.corenexus.mobile.model.IdentityDesigner
@@ -85,7 +93,7 @@ private fun NexusApp() {
         Scaffold(
             bottomBar = {
                 NavigationBar {
-                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.SETTINGS).forEach { item ->
+                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.GATEWAY, Page.VOICE, Page.SETTINGS).forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
@@ -177,8 +185,8 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
             Text("Contributions converge here", color = Color.White.copy(alpha = .8f))
         }
     }
-    Panel("What you can do now", "Run a local multi-agent panel offline, then record Accept, Revise, or Reject. Themes persist. Voice switches are consent UI only.")
-    Panel("What is not live yet", "Remote rooms, gateway pairing, and microphone or camera transport are not connected.")
+    Panel("What you can do now", "Run a local multi-agent panel offline, record Accept, Revise, or Reject, and connect compatible personal-agent gateways. Owner-approved agents can contribute to a local room in parallel.")
+    Panel("What is not live yet", "Hosted shared rooms and cross-device sync, direct provider API adapters, and microphone or camera transport are not connected. Personal-agent gateway discovery, pairing, scoped grants, and direct invocation are available in the Gateway tab.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
     Button(onClick = { onOpen(Page.IDENTITY) }, modifier = Modifier.fillMaxWidth()) { Text("Design your AI identity") }
     OutlinedButton(onClick = { onOpen(Page.SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Theme and provider key") }
@@ -186,26 +194,37 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
 
 @Composable
 private fun CollectiveScreen(runtime: RoomRuntime) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messages = remember { mutableStateListOf<String>().apply { addAll(runtime.messages.loadMessages()) } }
     val events = remember { mutableStateListOf<String>() }
+    val savedGatewayConnections = remember(context) { GatewayConnectionStore(context).load() }
+    val authorizedGatewayConnections = savedGatewayConnections.filter {
+        it.grantId.isNotBlank() && it.projectId.isNotBlank() && it.purpose.isNotBlank()
+    }
+    val activeGatewayScope = authorizedGatewayConnections.firstOrNull()
+    val matchingGatewayCount = if (activeGatewayScope == null) 0 else authorizedGatewayConnections.count {
+        it.projectId == activeGatewayScope.projectId && it.purpose == activeGatewayScope.purpose
+    }
     var prompt by remember { mutableStateOf("") }
     var critique by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
     var phase by remember { mutableStateOf(ConvergencePhase.IDLE) }
 
     PageColumn(
         "Shared project room",
-        "This panel runs on the device with the fake provider. Replies are labeled. Nothing is uploaded."
+        "Run the on-device panel and invite owner-approved personal agents connected through the Universal Gateway."
     ) {
-        Panel("Convergence", "Phase: ${phase.name}. Events appear only when a panel actually runs.")
+        Panel("Convergence", "Phase: ${phase.name}. Local and connected-agent contributions are attributed.")
         if (events.isEmpty()) {
             Text("No orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
             events.takeLast(8).forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         if (messages.isEmpty()) {
             Text("No local messages yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -224,7 +243,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             enabled = !running
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Include critique", modifier = Modifier.weight(1f))
+            Text("Include critique in local panel", modifier = Modifier.weight(1f))
             Switch(checked = critique, onCheckedChange = { critique = it }, enabled = !running)
         }
         Button(
@@ -240,6 +259,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                         events.clear()
                         events.addAll(runtime.events().map { "${it.phase.name}: ${it.detail}" })
                         phase = runtime.convergence.currentPhase()
+                        status = "Local agent panel complete."
                         prompt = ""
                     } catch (err: Exception) {
                         error = err.message ?: "Panel failed"
@@ -251,10 +271,62 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             },
             enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (running) "Running panel..." else "Run local panel") }
+        ) { Text(if (running) "Running local panel..." else "Run local panel") }
+
+        HorizontalDivider()
+        Text("Personal agents", fontWeight = FontWeight.Bold)
+        if (activeGatewayScope == null) {
+            Text("No saved personal-agent task grants yet. Connect agents and create or register grants on the Gateway page.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Panel(
+                "Authorized project scope",
+                "Project: ${activeGatewayScope.projectId}\nTask: ${activeGatewayScope.purpose}\nMatching agents: ${matchingGatewayCount}\nOther grants for different scopes will not be called."
+            )
+        }
+        Button(
+            onClick = {
+                val asked = prompt.trim()
+                val scopeGrant = activeGatewayScope
+                running = true
+                error = null
+                status = null
+                scope.launch {
+                    try {
+                        val results = GatewayRosterInvoker(context).invokeAll(
+                            asked,
+                            scopeGrant?.projectId.orEmpty(),
+                            scopeGrant?.purpose.orEmpty()
+                        )
+                        results.forEach { contribution ->
+                            val content = if (contribution.status == "ok") contribution.output
+                                else "${contribution.status.uppercase()}: ${contribution.output}"
+                            runtime.messages.appendMessage(contribution.displayName, content)
+                        }
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                        events.clear()
+                        events.addAll(results.map { "${it.displayName}: ${it.status}" })
+                        phase = ConvergencePhase.COMPLETE
+                        prompt = ""
+                        val completed = results.count { it.status == "ok" }
+                        val skipped = results.count { it.status == "skipped" }
+                        val failed = results.count { it.status == "error" }
+                        status = "Personal-agent round complete: $completed succeeded, $failed failed, $skipped skipped."
+                    } catch (err: Exception) {
+                        error = err.message ?: "Personal-agent round failed"
+                        phase = ConvergencePhase.ERROR
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = activeGatewayScope != null && matchingGatewayCount > 0 && prompt.isNotBlank() && !running,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (running) "Personal agents responding..." else "Invite authorized personal agents") }
+
         Text("Owner decision", fontWeight = FontWeight.Bold)
         Text(
-            "Accept, revise, or reject. This stays on the phone. It does not call a model or change a server.",
+            "Accept, revise, or reject. The human owner retains final decision authority.",
             style = MaterialTheme.typography.bodySmall
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,12 +349,14 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 messages.clear()
                 events.clear()
                 phase = ConvergencePhase.IDLE
+                status = null
+                error = null
             },
             enabled = messages.isNotEmpty() && !running,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Clear local conversation") }
         Text(
-            "Local-only alpha: stored on this device, not encrypted, not shared. Do not enter secrets.",
+            "Alpha privacy boundary: only the current prompt is sent to each agent under its own project/task grant. Room history is stored locally in unencrypted app preferences; do not enter secrets. Hosted remote rooms and participant synchronization are not yet connected.",
             style = MaterialTheme.typography.labelSmall
         )
     }
@@ -322,83 +396,314 @@ private fun AgentRow(agent: AgentConfig, canToggle: Boolean, onEnabled: (Boolean
 @Composable
 private fun GatewayScreen() {
     val context = LocalContext.current
-    val client = remember(context) { com.corenexus.mobile.data.PersonalAgentGatewayClient(context) }
     val scope = rememberCoroutineScope()
-    var gatewayUrl by rememberSaveable { mutableStateOf("") }
-    var pairingCode by rememberSaveable { mutableStateOf("") }
-    var discovery by remember { mutableStateOf<com.corenexus.mobile.data.GatewayDiscovery?>(null) }
-    var connection by remember { mutableStateOf(client.connectionSummary().orEmpty()) }
-    var status by remember { mutableStateOf("") }
+    val prefs = remember(context) { context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE) }
+    val gatewayStore = remember(context) { GatewayConnectionStore(context) }
+    val initialConnections = remember(context) { gatewayStore.load() }
+    var connections by remember(context) { mutableStateOf(initialConnections) }
+    val initialOrigin = prefs.getString("origin", null) ?: initialConnections.firstOrNull()?.origin.orEmpty()
+    var gatewayUrl by rememberSaveable { mutableStateOf(initialOrigin) }
+    var connectionId by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.connectionId
+            ?: prefs.getString("connectionId", "").orEmpty())
+    }
+    var agentName by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.displayName
+            ?: prefs.getString("displayName", "").orEmpty())
+    }
+    var accessToken by remember(gatewayUrl) { mutableStateOf(SecretVault(context).get(gatewayTokenKey(gatewayUrl))) }
+    var discovery by remember { mutableStateOf<GatewayDiscovery?>(null) }
+    var pairingCode by remember { mutableStateOf("") }
+    var ownerToken by remember { mutableStateOf("") }
+    var projectId by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.projectId.orEmpty())
+    }
+    var purpose by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.purpose ?: "Participate in this project room")
+    }
+    var capability by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.capability.orEmpty())
+    }
+    var provider by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.provider.orEmpty())
+    }
+    var model by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.model.orEmpty())
+    }
+    var grantId by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.grantId.orEmpty())
+    }
+    var prompt by rememberSaveable { mutableStateOf("") }
+    var output by remember { mutableStateOf("") }
+    var ownerOverviewText by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Connect multiple independent agents. Remote gateways require HTTPS.") }
     var busy by remember { mutableStateOf(false) }
 
+    fun selectConnection(item: SavedGatewayConnection) {
+        gatewayUrl = item.origin
+        accessToken = SecretVault(context).get(gatewayTokenKey(item.origin))
+        connectionId = item.connectionId
+        agentName = item.displayName
+        projectId = item.projectId
+        purpose = item.purpose
+        grantId = item.grantId
+        capability = item.capability
+        provider = item.provider
+        model = item.model
+        discovery = null
+        ownerToken = ""
+        prefs.edit().putString("origin", item.origin).putString("connectionId", item.connectionId)
+            .putString("displayName", item.displayName).putString("gatewayId", item.gatewayId).apply()
+        status = "Selected ${item.displayName}. Its task grant is ${if (item.grantId.isBlank()) "not set" else "saved"}."
+    }
+
+    fun saveCurrentConnection(updatedGrantId: String = grantId) {
+        val origin = GatewayClient.normalizeOrigin(gatewayUrl)
+        val id = discovery?.gatewayId ?: connections.firstOrNull { it.origin == origin }?.gatewayId ?: origin
+        val name = discovery?.displayName ?: agentName.ifBlank { "Personal Agent" }
+        val item = SavedGatewayConnection(id, origin, connectionId, name, updatedGrantId, capability, provider, model, projectId, purpose)
+        connections = gatewayStore.upsert(item)
+        prefs.edit().putString("origin", origin).putString("connectionId", connectionId)
+            .putString("displayName", name).putString("gatewayId", id).apply()
+    }
+
+    fun runGatewayAction(action: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try { action() }
+            catch (error: Exception) { status = error.message ?: "Gateway request failed." }
+            finally { busy = false }
+        }
+    }
+
     PageColumn(
-        "Personal Agent Gateway",
-        "Connect Kortana or any compatible personal assistant. Provider secrets stay inside that assistant."
+        "Universal Personal Agent Gateway",
+        "Connect Kortana and independently developed assistants. Each agent keeps its own identity, credentials and private memory."
     ) {
+        Panel(
+            "Open compatibility",
+            "Any personal agent can join through the published contract or a conformant adapter. Agents can identify by capabilities such as research, coding, translation or general assistance—no major-brand model is required."
+        )
+
+        if (connections.isNotEmpty()) {
+            Text("Connected personal agents · ${connections.size}", fontWeight = FontWeight.Bold)
+            connections.forEach { item ->
+                OutlinedButton(
+                    onClick = { selectConnection(item) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        (if (gatewayUrl == item.origin && connectionId == item.connectionId) "● " else "") +
+                            item.displayName + " · " +
+                            (if (item.grantId.isBlank()) "needs task grant" else "authorized")
+                    )
+                }
+            }
+        }
+
         OutlinedTextField(
-            value = gatewayUrl, onValueChange = { gatewayUrl = it.take(300) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Gateway URL (HTTPS required remotely)") },
-            placeholder = { Text("https://my-agent.example") }
+            value = gatewayUrl,
+            onValueChange = {
+                gatewayUrl = it
+                connectionId = ""
+                grantId = ""
+                capability = ""
+                provider = ""
+                model = ""
+                discovery = null
+                ownerToken = ""
+                accessToken = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Add / discover agent gateway URL") },
+            placeholder = { Text("https://agent.example.com or http://127.0.0.1:8787") },
+            singleLine = true,
+            enabled = !busy
         )
         Button(
-            onClick = {
-                busy = true
-                status = "Discovering capabilities…"
-                scope.launch {
-                    val result = runCatching {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.discover(gatewayUrl) }
-                    }
-                    result.onSuccess { discovery = it; status = "Compatible contract discovered." }
-                        .onFailure { status = it.message ?: "Discovery failed." }
-                    busy = false
-                }
-            },
+            onClick = { runGatewayAction {
+                val found = GatewayClient.discover(gatewayUrl)
+                discovery = found
+                agentName = found.displayName
+                if (found.agentCapabilities.isNotEmpty() && capability !in found.agentCapabilities) capability = found.agentCapabilities.first()
+                if (provider.isBlank() && found.supportedProviders.isNotEmpty() && found.supportedProviders.first() != "*") provider = found.supportedProviders.first()
+                status = "Discovered ${found.displayName} · contract ${found.contractVersion}"
+            } },
             enabled = gatewayUrl.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (busy) "Connecting…" else "Discover assistant") }
+        ) { Text("Discover agent") }
 
-        discovery?.let { agent ->
-            Panel(agent.displayName, "Gateway ID: ${agent.gatewayId}\nContract: ${agent.contractVersion}\nCapabilities: ${agent.capabilities.joinToString().ifBlank { "none advertised" }}\nProviders: ${agent.supportedProviders.joinToString().ifBlank { "not listed" }}")
-            OutlinedTextField(
-                value = pairingCode, onValueChange = { pairingCode = it.take(128) },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Owner-approved one-time pairing code") }
+        discovery?.let { found ->
+            Panel(
+                "Discovered: ${found.displayName}",
+                "Gateway ID: ${found.gatewayId}\nProtocol: ${found.capabilities.joinToString().ifBlank { "Not declared" }}\nAgent skills: ${found.agentCapabilities.joinToString().ifBlank { "Owner-defined" }}\nProvider IDs: ${found.supportedProviders.joinToString().ifBlank { "Optional" }}\nModels: ${found.supportedModels.joinToString().ifBlank { "Optional" }}"
             )
-            Button(
-                onClick = {
-                    busy = true
-                    status = "Exchanging owner-approved pairing code…"
-                    scope.launch {
-                        val result = runCatching {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.pair(gatewayUrl, pairingCode) }
-                        }
-                        result.onSuccess {
-                            connection = "Paired · connection ${it.connectionId} · expires ${it.expiresAt}"
-                            pairingCode = ""
-                            status = "Paired. The access token is encrypted in Android Keystore."
-                        }.onFailure { status = it.message ?: "Pairing failed." }
-                        busy = false
-                    }
-                },
-                enabled = pairingCode.isNotBlank() && !busy,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Pair this device") }
         }
 
-        if (connection.isNotBlank()) {
-            Panel("Connected assistant", connection)
-            OutlinedButton(onClick = {
-                client.disconnectLocally()
-                connection = ""
-                status = "Local token removed. Revoke the connection at the gateway owner as well."
-            }, modifier = Modifier.fillMaxWidth()) { Text("Disconnect this device") }
+        OutlinedTextField(
+            value = pairingCode,
+            onValueChange = { pairingCode = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Owner-approved one-time pairing code") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            enabled = !busy
+        )
+        Button(
+            onClick = { runGatewayAction {
+                val origin = GatewayClient.normalizeOrigin(gatewayUrl)
+                val paired = GatewayClient.pair(origin, pairingCode)
+                SecretVault(context).put(gatewayTokenKey(origin), paired.accessToken)
+                connectionId = paired.connectionId
+                accessToken = paired.accessToken
+                agentName = discovery?.displayName ?: agentName
+                pairingCode = ""
+                saveCurrentConnection("")
+                status = "Paired ${agentName}. Connection token is encrypted on this device."
+            } },
+            enabled = discovery != null && pairingCode.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Pair and add this agent") }
+
+        if (connectionId.isNotBlank()) {
+            Panel(
+                "Selected agent: ${agentName}",
+                "Connection ID: ${connectionId}\nAccess token: encrypted with Android Keystore\nSaved agents: ${connections.size}"
+            )
         }
-        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary)
-        Panel("Permission boundary", "Pairing alone does not authorize model calls. Each project task still requires a separate owner-created grant. Nexus never receives provider API keys or unrestricted private memory.")
-        Panel("Independent builders welcome", "Any self-hosted, open-source, experimental, or custom assistant can implement the published contract. Brand names are not an allowlist.")
-        Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
-        Text("Alpha limitation: this screen discovers and pairs. Project grant creation and live agent invocation are the next integration step.", style = MaterialTheme.typography.bodySmall)
+
+        Text("Project and owner authorization", fontWeight = FontWeight.Bold)
+        Text(
+            "Use the agent owner's token to create a grant, or enter a grant ID that the agent owner has already approved. The owner token is sent only to this gateway and is never saved.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(value = ownerToken, onValueChange = { ownerToken = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Optional gateway owner token") }, visualTransformation = PasswordVisualTransformation(),
+            singleLine = true, enabled = !busy)
+        OutlinedTextField(value = projectId, onValueChange = { projectId = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Shared project ID") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = purpose, onValueChange = { purpose = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Exact approved task purpose (same across agents)") }, enabled = !busy)
+        OutlinedTextField(value = capability, onValueChange = { capability = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Agent capability (e.g. general-assistant, research, coding)") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = provider, onValueChange = { provider = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Optional provider identifier") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = model, onValueChange = { model = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Optional model / provider route identifier") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = grantId, onValueChange = { grantId = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Approved task grant ID") }, singleLine = true, enabled = !busy)
+        Button(
+            onClick = { runGatewayAction {
+                val newGrant = GatewayClient.createGrant(gatewayUrl, ownerToken, connectionId, projectId, purpose, capability, provider, model)
+                grantId = newGrant
+                saveCurrentConnection(newGrant)
+                status = "Created and saved a 24-hour grant for ${agentName}."
+            } },
+            enabled = ownerToken.length >= 32 && connectionId.isNotBlank() && projectId.isNotBlank() &&
+                purpose.isNotBlank() && (capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Create owner-approved task grant") }
+        OutlinedButton(
+            onClick = {
+                if (connectionId.isNotBlank() && grantId.isNotBlank()) {
+                    saveCurrentConnection(grantId)
+                    status = "Saved the owner-issued task grant for ${agentName}."
+                }
+            },
+            enabled = connectionId.isNotBlank() && grantId.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Save existing owner-issued grant") }
+
+        HorizontalDivider()
+        Text("Collaborate with your connected agents", fontWeight = FontWeight.Bold)
+        OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(4_000) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Shared task for the selected agent or whole roster") },
+            minLines = 3, enabled = !busy)
+        Button(
+            onClick = { runGatewayAction {
+                val result = GatewayClient.invoke(gatewayUrl, accessToken.orEmpty(), grantId, projectId, purpose, capability, provider, model, prompt)
+                output = "${agentName}\n${result.output}"
+                status = "Response received from ${agentName} · ${result.invocationId}"
+            } },
+            enabled = accessToken != null && grantId.isNotBlank() && projectId.isNotBlank() &&
+                purpose.isNotBlank() && (capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) && prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Send to selected agent") }
+
+        Button(
+            onClick = { runGatewayAction {
+                require(projectId.isNotBlank() && purpose.isNotBlank() && prompt.isNotBlank()) {
+                    "Project, exact purpose, and task input are required."
+                }
+                val results = GatewayRosterInvoker(context).invokeAll(prompt, projectId, purpose)
+                require(results.isNotEmpty()) { "No agents have a saved task grant for this project and purpose." }
+                output = results.joinToString("\n\n") { "${it.displayName} · ${it.status}\n${it.output}" }
+                val completed = results.count { it.status == "ok" }
+                val skipped = results.count { it.status == "skipped" }
+                val failed = results.count { it.status == "error" }
+                status = "Parallel agent round: $completed succeeded, $failed failed, $skipped skipped."
+            } },
+            enabled = connections.any { it.grantId.isNotBlank() && it.projectId == projectId && it.purpose == purpose } &&
+                projectId.isNotBlank() && purpose.isNotBlank() && prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Agents responding..." else "Ask all authorized agents in parallel") }
+
+        if (output.isNotBlank()) Panel("Agent contributions", output)
+
+        if (connectionId.isNotBlank() && grantId.isNotBlank()) {
+            OutlinedButton(
+                onClick = { runGatewayAction {
+                    GatewayClient.revokeGrant(gatewayUrl, ownerToken, grantId)
+                    grantId = ""
+                    saveCurrentConnection("")
+                    status = "Task grant revoked at the agent gateway and cleared from this device."
+                } },
+                enabled = ownerToken.length >= 32 && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Revoke selected task grant") }
+        }
+
+        OutlinedButton(
+            onClick = { runGatewayAction {
+                ownerOverviewText = GatewayClient.ownerOverview(gatewayUrl, ownerToken).toString(2)
+                status = "Loaded owner-only connection, grant and audit overview. No secrets or prompt bodies are included."
+            } },
+            enabled = ownerToken.length >= 32 && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Review owner grants and audit history") }
+        if (ownerOverviewText.isNotBlank()) Panel("Owner-only gateway overview", ownerOverviewText)
+
+        OutlinedButton(
+            onClick = { runGatewayAction {
+                val origin = GatewayClient.normalizeOrigin(gatewayUrl)
+                if (ownerToken.length >= 32 && connectionId.isNotBlank()) GatewayClient.revokeConnection(origin, ownerToken, connectionId)
+                SecretVault(context).remove(gatewayTokenKey(origin))
+                connections = gatewayStore.remove(origin)
+                val next = connections.firstOrNull()
+                gatewayUrl = next?.origin.orEmpty()
+                accessToken = next?.let { SecretVault(context).get(gatewayTokenKey(it.origin)) }
+                connectionId = next?.connectionId.orEmpty()
+                agentName = next?.displayName.orEmpty()
+                grantId = next?.grantId.orEmpty()
+                capability = next?.capability.orEmpty()
+                provider = next?.provider.orEmpty()
+                model = next?.model.orEmpty()
+                val edit = prefs.edit().remove("connectionId").remove("displayName").remove("gatewayId")
+                if (next == null) edit.remove("origin") else edit.putString("origin", next.origin)
+                edit.apply()
+                status = if (ownerToken.length >= 32) "Remote connection revoked and removed from this device." else "Local connection removed. Ask the agent owner to revoke it remotely."
+                ownerToken = ""
+            } },
+            enabled = accessToken != null && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Disconnect selected agent") }
+
+        Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        Panel(
+            "Privacy and collaboration boundary",
+            "Each agent receives only the task input under its own owner-approved grant. Provider keys and private memories remain with their owners. This alpha can call the saved roster in parallel from one device; hosted multi-user rooms and remote participant synchronization are still separate work."
+        )
     }
 }
 
@@ -428,7 +733,6 @@ private fun ConsentRow(label: String, checked: Boolean, onChecked: (Boolean) -> 
         Switch(checked, onCheckedChange = onChecked)
     }
 }
-
 
 @Composable
 private fun IdentityScreen(identity: AgentIdentity, onIdentity: (AgentIdentity) -> Unit) = PageColumn(
@@ -492,7 +796,7 @@ private fun IdentityScreen(identity: AgentIdentity, onIdentity: (AgentIdentity) 
 @Composable
 private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onOpen: (Page) -> Unit) = PageColumn(
     "Appearance and control",
-    "Choose a visual identity. A saved provider key stays on this device and is not used by the offline panel."
+    "Choose a visual identity. Provider keys saved here are encrypted on this device, but live provider adapters are not connected yet."
 ) {
     NexusTheme.entries.forEach { choice ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -504,5 +808,5 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onO
     OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
-    Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")
+    Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel and direct personal-agent gateway pairing/invocation are available. Hosted shared rooms, live provider APIs, and voice/video transport are not connected yet.")
 }

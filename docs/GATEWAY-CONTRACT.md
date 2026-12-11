@@ -34,14 +34,15 @@ A gateway advertises only capabilities it actually implements. Compatibility is 
 Each task invocation requires a separate owner-created grant. A grant binds:
 - paired connection / subject;
 - project ID and exact task purpose;
-- allowed provider and model identifiers;
+- one or more agent capabilities (for example `general-assistant`, `research`, or `coding`) and/or optional provider/model identifiers;
 - expiry and revocation state;
 - bounded input, output, and invocation counts;
 - audit correlation.
 
 No grant means no invocation. A project grant cannot be reused in another project or unrelated task. Agents cannot expand their own grants, invite other agents, or silently fetch all owner memories. Only explicitly selected task context may be included in the invocation input.
 
-Owner API in the reference runtime:
+Owner API in the reference runtime (all owner routes require the separate owner credential):
+- `GET /v1/owner/overview` — returns connection/grant lifecycle metadata and the bounded audit trail; never returns bearer tokens, hashes, or prompt bodies.
 - `POST /v1/grants`
 - `POST /v1/grants/{grantId}/revoke`
 - `POST /v1/connections/{connectionId}/revoke`
@@ -58,7 +59,7 @@ Owner API in the reference runtime:
 - `model`;
 - `input`: only owner-approved, task-scoped context.
 
-The gateway revalidates connection, grant, project, purpose, provider/model allowlists, expiry, revocation, rate limits, and request replay for every invocation. It enforces the grant's input/output bounds.
+The invocation may target a native agent capability without specifying a vendor, provider, or model. Provider/model routing is optional. The gateway revalidates connection, grant, project, purpose, capability/provider/model allowlists, expiry, revocation, rate limits, and request replay for every invocation. It enforces the grant's input/output bounds.
 
 A successful complete response includes `invocationId`, `gatewayId`, provider/model, `status`, output, and completion timestamp. Output is untrusted content; Nexus must not execute it as instructions or tools without a separate explicit authorization path.
 
@@ -81,6 +82,10 @@ A successful complete response includes `invocationId`, `gatewayId`, provider/mo
 
 ## 8. Reference implementation status
 
-The initial Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, scoped grants, complete invocations, replay checks, rate limits, revocation, and a minimal in-memory audit trail.
+The Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, native agent-capability and optional provider/model grants, complete invocations, replay checks, rate limits, revocation, and a bounded audit trail. The Android app includes direct discovery, pairing, Android Keystore-backed token storage, grant creation, invocation, and disconnect.
 
-It is an alpha development runtime, not a production multi-tenant service. State is in memory and resets on restart; streaming, durable storage, full Nexus backend integration, QR pairing, and production identity federation remain future work. See `gateway/README.md` and its automated conformance tests.
+The runtime supports two state modes:
+- **Memory mode (default):** connection, grant, replay, rate-limit, and audit state resets on restart.
+- **Encrypted single-process file mode:** set both `NEXUS_STATE_FILE` and a 32-byte hex `NEXUS_STATE_KEY`. State is encrypted with AES-256-GCM, written atomically, and protected with owner-only file permissions. If the key is wrong or the state cannot be decrypted, startup fails closed without resetting the file.
+
+This is still an alpha development runtime, not a production multi-tenant service. Encrypted file persistence is not a shared database, multi-node consistency layer, or backup strategy. Streaming, full Nexus backend integration, QR pairing, and production identity federation remain future work. See `gateway/README.md` and its automated conformance tests.

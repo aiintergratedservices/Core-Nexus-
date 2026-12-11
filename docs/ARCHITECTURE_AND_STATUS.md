@@ -44,7 +44,8 @@ Run: `./gradlew testDebugUnitTest`
 ## Implemented since the initial status snapshot
 
 - **Universal Personal Agent Gateway reference runtime** (`gateway/`): provider-neutral discovery, owner-approved pairing, expiring bearer tokens, project/task/provider/model-scoped grants, bounded invocations, timestamp/replay checks, rate limits, active-work abort on revocation, and a minimal audit trail. It accepts arbitrary provider/model identifiers and a local agent adapter; no brand-specific adapter is required. Node.js 20+, no third-party runtime dependencies.
-- **Gateway CI**: Node.js 22 conformance tests cover discovery, generic invocation, pairing rejection, project/provider scope, replay protection, and owner grant revocation.
+- **Gateway CI**: Node.js 22 conformance tests cover discovery, generic invocation, pairing rejection, project/provider scope, replay protection, stale requests, in-flight revocation, and owner grant revocation.
+- **Android Gateway client and local Collective bridge** (`data/GatewayClient.kt`, `data/GatewayConnectionStore.kt`, `MainActivity.kt`): discover and save multiple compatible gateways, pair each with an owner code, store each bearer token through Android Keystore `SecretVault`, create or register a 24-hour project/task/capability grant, and invite all saved agents with the same exact project/purpose scope into the local Collective room in parallel. Contributions retain agent attribution. Hosted remote room synchronization is still pending. Remote URLs require HTTPS; HTTP is allowed only for loopback testing.
 
 ## Not yet implemented
 
@@ -53,4 +54,4 @@ Run: `./gradlew testDebugUnitTest`
 - Additional adapters: xAI Grok, DeepSeek, Mistral, local Ollama, custom OpenAI-compatible base URLs.
 - Streaming responses.
 - Live voice and media transport.
-- Nexus Android pairing UI and hosted Nexus backend integration for the Personal Agent Gateway. A standalone Node.js reference runtime now exists under `gateway/`; it is alpha-only and uses in-memory grants/tokens.
+- Hosted Nexus broker integration, shared-room agent orchestration, durable gateway token/grant/audit storage, streaming, and production identity federation. The direct Android gateway client and standalone Node.js reference runtime are alpha implementations. The runtime supports optional AES-256-GCM encrypted single-process state-file persistence; memory mode remains the default. A hosted multi-user database/broker is still absent.

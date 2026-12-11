@@ -23,6 +23,6 @@ object DecisionBrief {
             $options
             Disagreement: $disagreement
             Owner action: Accept, Revise, or Reject. Agents do not decide.
-        """.trimIndent()
+        """.trimIndent().trimStart()
     }
 }
