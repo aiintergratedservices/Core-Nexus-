@@ -56,6 +56,9 @@ import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
+private fun HostedDelegation.isCurrentlyActive(): Boolean =
+    revokedAt == null && runCatching { Instant.parse(expiresAt).isAfter(Instant.now()) }.getOrDefault(false)
+
 @Composable
 fun HostedCollaborationScreen() {
     val context = LocalContext.current
@@ -443,7 +446,7 @@ fun HostedCollaborationScreen() {
                                             it.participantId == member.participantId &&
                                                 it.purpose == connection.purpose &&
                                                 "contribute" in it.allowedActions &&
-                                                it.revokedAt == null
+                                                it.isCurrentlyActive()
                                         }
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -498,7 +501,7 @@ fun HostedCollaborationScreen() {
                                                 grant.participantId == member.participantId &&
                                                     grant.purpose == connection.purpose &&
                                                     "contribute" in grant.allowedActions &&
-                                                    grant.revokedAt == null
+                                                    grant.isCurrentlyActive()
                                             }
                                     }
                             }
