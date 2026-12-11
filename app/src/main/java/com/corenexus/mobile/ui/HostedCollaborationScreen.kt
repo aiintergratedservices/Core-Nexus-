@@ -36,6 +36,7 @@ import com.corenexus.mobile.data.HostedAuthRepository
 import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedProject
 import com.corenexus.mobile.data.HostedSupabase
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.launch
 
@@ -163,13 +164,21 @@ fun HostedCollaborationScreen() {
             Text("Signed in as $signedInEmail", style = MaterialTheme.typography.titleMedium)
             if (!apiConfigured || api == null) {
                 Text("Supabase Auth is configured, but NEXUS_API_BASE_URL is not. Deploy the Vercel API and set its HTTPS origin to enable projects and invitations.")
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        busy = true
+                        try { auth.signOut(); codeRequested = false; code = ""; status = "Signed out." }
+                        catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
+                        finally { busy = false }
+                    }
+                }, enabled = !busy) { Text("Sign out") }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { scope.launch { refreshData() } }, enabled = !busy) { Text("Refresh") }
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true
-                            try { auth.signOut(); projects.clear(); invitations.clear(); status = "Signed out." }
+                            try { auth.signOut(); projects.clear(); invitations.clear(); codeRequested = false; code = ""; status = "Signed out." }
                             catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                             finally { busy = false }
                         }
