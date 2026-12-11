@@ -1,5 +1,13 @@
 package com.corenexus.mobile
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import com.corenexus.mobile.data.GatewayContribution
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -203,9 +211,14 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
         it.grantId.isNotBlank() && it.projectId.isNotBlank() && it.purpose.isNotBlank()
     }
     val activeGatewayScope = authorizedGatewayConnections.firstOrNull()
-    val matchingGatewayCount = if (activeGatewayScope == null) 0 else authorizedGatewayConnections.count {
+    val matchingGatewayConnections = if (activeGatewayScope == null) emptyList() else authorizedGatewayConnections.filter {
         it.projectId == activeGatewayScope.projectId && it.purpose == activeGatewayScope.purpose
     }
+    val matchingGatewayCount = matchingGatewayConnections.size
+    var agentContributions by remember {
+        mutableStateOf(matchingGatewayConnections.map { GatewayContribution(it.gatewayId, it.displayName, "ready", "") })
+    }
+    var remoteRunning by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var critique by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
@@ -218,6 +231,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
         "Run the on-device panel and invite owner-approved personal agents connected through the Universal Gateway."
     ) {
         Panel("Convergence", "Phase: ${phase.name}. Local and connected-agent contributions are attributed.")
+        AgentBeamVisualization(agentContributions, remoteRunning)
         if (events.isEmpty()) {
             Text("No orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -287,16 +301,23 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             onClick = {
                 val asked = prompt.trim()
                 val scopeGrant = activeGatewayScope
+                val authorizedForThisRound = matchingGatewayConnections
+                agentContributions = authorizedForThisRound.map {
+                    GatewayContribution(it.gatewayId, it.displayName, "working", "")
+                }
+                remoteRunning = true
                 running = true
                 error = null
                 status = null
                 scope.launch {
                     try {
+                        runtime.messages.appendMessage("You", asked)
                         val results = GatewayRosterInvoker(context).invokeAll(
                             asked,
                             scopeGrant?.projectId.orEmpty(),
                             scopeGrant?.purpose.orEmpty()
                         )
+                        agentContributions = results
                         results.forEach { contribution ->
                             val content = if (contribution.status == "ok") contribution.output
                                 else "${contribution.status.uppercase()}: ${contribution.output}"
@@ -314,8 +335,12 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                         status = "Personal-agent round complete: $completed succeeded, $failed failed, $skipped skipped."
                     } catch (err: Exception) {
                         error = err.message ?: "Personal-agent round failed"
+                        agentContributions = authorizedForThisRound.map {
+                            GatewayContribution(it.gatewayId, it.displayName, "error", error.orEmpty())
+                        }
                         phase = ConvergencePhase.ERROR
                     } finally {
+                        remoteRunning = false
                         running = false
                     }
                 }
@@ -351,6 +376,10 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 phase = ConvergencePhase.IDLE
                 status = null
                 error = null
+                remoteRunning = false
+                agentContributions = matchingGatewayConnections.map {
+                    GatewayContribution(it.gatewayId, it.displayName, "ready", "")
+                }
             },
             enabled = messages.isNotEmpty() && !running,
             modifier = Modifier.fillMaxWidth()
@@ -359,6 +388,90 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             "Alpha privacy boundary: only the current prompt is sent to each agent under its own project/task grant. Room history is stored locally in unencrypted app preferences; do not enter secrets. Hosted remote rooms and participant synchronization are not yet connected.",
             style = MaterialTheme.typography.labelSmall
         )
+    }
+}
+
+@Composable
+private fun AgentBeamVisualization(contributions: List<GatewayContribution>, active: Boolean) {
+    val transition = rememberInfiniteTransition(label = "nexus-beam")
+    val travel by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_200), repeatMode = RepeatMode.Restart),
+        label = "information-sphere-travel"
+    )
+    val beam = Color(0xFFFFC857)
+    val failed = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.outline
+    val visible = contributions.take(6)
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(180.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val hub = Offset(size.width / 2f, size.height * 0.42f)
+                visible.forEachIndexed { index, agent ->
+                    val x = size.width * ((index + 1f) / (visible.size + 1f))
+                    val start = Offset(x, size.height * 0.84f)
+                    val color = when (agent.status) {
+                        "ok", "working" -> beam
+                        "error" -> failed
+                        else -> muted
+                    }
+                    drawLine(
+                        color = color.copy(alpha = if (agent.status == "ready" || agent.status == "skipped") 0.28f else 0.82f),
+                        start = start,
+                        end = hub,
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    if (active && agent.status == "working") {
+                        val progress = (travel + index * 0.19f) % 1f
+                        val sphere = Offset(
+                            start.x + (hub.x - start.x) * progress,
+                            start.y + (hub.y - start.y) * progress
+                        )
+                        drawCircle(beam.copy(alpha = 0.28f), radius = 12.dp.toPx(), center = sphere)
+                        drawCircle(Color(0xFFFFE7A3), radius = 6.dp.toPx(), center = sphere)
+                    }
+                    drawCircle(color.copy(alpha = 0.2f), radius = 17.dp.toPx(), center = start)
+                    drawCircle(color, radius = 10.dp.toPx(), center = start)
+                }
+                val pulse = if (active) travel * 7.dp.toPx() else 0f
+                drawCircle(beam.copy(alpha = 0.14f), radius = 35.dp.toPx() + pulse, center = hub)
+                drawCircle(beam.copy(alpha = 0.74f), radius = 22.dp.toPx() + pulse * 0.25f, center = hub)
+                drawCircle(Color(0xFFFFF3D1), radius = 9.dp.toPx(), center = hub)
+            }
+            Text(
+                "NEXUS",
+                modifier = Modifier.align(Alignment.Center).offset(y = (-14).dp),
+                color = Color(0xFF3B2B08),
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (visible.isEmpty()) {
+            Text(
+                "Connect and authorize personal agents to light the collaboration hub.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                visible.forEach { agent ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(agent.displayName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(
+                            agent.status.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (agent.status) {
+                                "ok", "working" -> MaterialTheme.colorScheme.primary
+                                "error" -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
