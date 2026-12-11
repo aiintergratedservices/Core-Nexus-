@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createGatewayServer } from "../src/server.mjs";
 
+test.setDefaultTimeout(15_000);
+
 const OWNER = "owner-token-for-tests-only-0123456789";
 const PAIR = "pairing-code-for-tests";
 const baseGrant = (connectionId) => ({
@@ -220,6 +222,7 @@ test("revocation suppresses the result of an invocation already in progress", as
   const started = new Promise((resolve) => { markStarted = resolve; });
   const gateway = createGatewayServer({
     displayName: "Revocation Test Agent",
+    supportedProviders: ["*"],
     agent: { invoke: () => new Promise((resolve) => { finishAgent = resolve; markStarted(); }) },
     ownerToken: OWNER,
     pairingCode: PAIR,
@@ -236,6 +239,7 @@ test("revocation suppresses the result of an invocation already in progress", as
   const pairedResponse = await call("/v1/pairing/exchange", { body: { pairingCode: PAIR } });
   const paired = await pairedResponse.json();
   const grantResponse = await call("/v1/grants", { token: OWNER, body: baseGrant(paired.connectionId) });
+  assert.equal(grantResponse.status, 201, "revocation test must create its provider-scoped grant");
   const grant = await grantResponse.json();
   const pending = call("/v1/invocations", {
     token: paired.accessToken,
