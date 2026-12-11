@@ -116,6 +116,7 @@ fun HostedCollaborationScreen() {
     var voiceDubbing by rememberSaveable { mutableStateOf(false) }
     var voiceConsentStatus by remember { mutableStateOf("") }
     var voiceConsentLoaded by remember { mutableStateOf(false) }
+    var voiceConsentLoadAttempt by remember { mutableStateOf(0) }
     var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
     var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
@@ -190,7 +191,7 @@ fun HostedCollaborationScreen() {
         voiceDubbing = false
     }
 
-    LaunchedEffect(voiceSession?.id, currentParticipant?.id, api) {
+    LaunchedEffect(voiceSession?.id, currentParticipant?.id, api, voiceConsentLoadAttempt) {
         val sessionId = voiceSession?.id
         if (sessionId != null && currentParticipant != null && api != null) {
             voiceConsentLoaded = false
@@ -201,10 +202,13 @@ fun HostedCollaborationScreen() {
                 voiceSynthesis = savedConsent.synthesis
                 voiceDubbing = savedConsent.voicePreservingDubbing
                 voiceConsentStatus = "Loaded your saved consent for this shared session."
-            } catch (e: Exception) {
-                error = e.message?.take(240) ?: "Could not load your saved voice consent."
-            } finally {
                 voiceConsentLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                voiceConsentStatus = "Could not load your saved consent. Your choices remain locked until they can be retrieved."
+                error = e.message?.take(240) ?: "Could not load your saved voice consent."
+                voiceConsentLoaded = false
             }
         } else {
             voiceConsentLoaded = false
@@ -703,7 +707,20 @@ fun HostedCollaborationScreen() {
                                 ) { Text("Create hosted voice session") }
                             } else {
                                 Text("Session ID: ${voiceSession?.id}", style = MaterialTheme.typography.labelSmall)
-                                if (!voiceConsentLoaded) Text("Loading your saved consent…", style = MaterialTheme.typography.labelSmall)
+                                if (!voiceConsentLoaded) {
+                                    Text(
+                                        if (voiceConsentStatus.startsWith("Could not load your saved consent"))
+                                            voiceConsentStatus
+                                        else "Loading your saved consent…",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    if (voiceConsentStatus.startsWith("Could not load your saved consent")) {
+                                        OutlinedButton(
+                                            onClick = { voiceConsentLoadAttempt += 1 },
+                                            enabled = !busy
+                                        ) { Text("Retry loading consent") }
+                                    }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Transcription", modifier = Modifier.weight(1f))
                                     Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy && voiceConsentLoaded)
