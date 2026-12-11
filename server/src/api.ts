@@ -93,7 +93,9 @@ function databaseFailure(res: VercelResponse, error: any) {
   if (code === "23505") {
     return reply(res, 409, { error: { code: "CONFLICT", message: "That resource already exists." } });
   }
-  if (["23514", "23503", "22P02", "22001"].includes(code)) {
+  if (code === "P0001") return reply(res, 409, { error: { code: "CONFLICT", message: "The task is no longer in a state that allows this action." } });
+  if (code === "P0002") return reply(res, 404, { error: { code: "NOT_FOUND", message: "The requested task does not exist." } });
+  if (["23514", "23503", "22P02", "22001", "22023"].includes(code)) {
     return reply(res, 400, { error: { code: "INVALID_REQUEST", message: "The request does not satisfy the resource requirements." } });
   }
   console.error("Core Nexus database operation failed", { code: code || "unknown" });
@@ -157,6 +159,20 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         catch (error: any) {
           return reply(res, error?.status ?? 400, { error: { code: error?.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON", message: error?.status === 413 ? "Request body exceeds the 100 KB limit." : "Send a valid JSON object." } });
         }
+      }
+
+      if (pathname === "/me" && method === "GET") {
+        const participantResult = await supabase.rpc("ensure_core_nexus_participant", {
+          p_display_name: boundedText(body.displayName, 120) ? body.displayName.trim() : null
+        });
+        if (participantResult.error) return databaseFailure(res, participantResult.error);
+        if (!uuid(participantResult.data)) return databaseFailure(res, { code: "PARTICIPANT_NOT_READY" });
+        const participant = await supabase.from("participants")
+          .select("id,display_name,subject_type")
+          .eq("id", participantResult.data)
+          .single();
+        if (participant.error) return databaseFailure(res, participant.error);
+        return reply(res, 200, { participant: participant.data });
       }
 
       const gatewayMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/gateway-participants$/i);
