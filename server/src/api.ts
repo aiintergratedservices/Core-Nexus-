@@ -353,7 +353,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { delegation: result.data, revoked: true });
       }
 
-      const voiceProjectMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/voice-sessions$/i);
+      const voiceProjectMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/voice-sessions$/i);
       if (voiceProjectMatch && uuid(voiceProjectMatch[1]) && method === "GET") {
         const result = await supabase.from("voice_sessions")
           .select("id,project_id,created_at,ended_at")
