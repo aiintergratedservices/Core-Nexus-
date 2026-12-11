@@ -265,6 +265,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_owner_id UUID;
+  v_actor_participant_id UUID;
   v_task public.agent_tasks%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL THEN
@@ -285,10 +286,27 @@ BEGIN
   ) AND NOT nexus_private.is_project_owner(v_task.project_id) THEN
     RAISE EXCEPTION 'Only the requester or project owner may cancel this task' USING ERRCODE = '42501';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.participants pt
+    WHERE pt.id = v_task.target_participant_id AND pt.owner_id = v_owner_id
+  ) THEN
+    v_actor_participant_id := v_task.target_participant_id;
+  ELSIF EXISTS (
+    SELECT 1 FROM public.participants pt
+    WHERE pt.id = v_task.requester_participant_id AND pt.owner_id = v_owner_id
+  ) THEN
+    v_actor_participant_id := v_task.requester_participant_id;
+  ELSE
+    SELECT pt.id INTO v_actor_participant_id
+    FROM public.participants pt
+    WHERE pt.owner_id = v_owner_id AND pt.subject_type = 'human'
+    ORDER BY pt.created_at ASC LIMIT 1;
+  END IF;
+
   UPDATE public.agent_tasks SET status = 'cancelled', cancelled_at = now(), updated_at = now()
   WHERE id = p_task_id;
   INSERT INTO public.audit_events(owner_id, project_id, actor_participant_id, event_type, resource_id, decision, metadata)
-  VALUES (v_owner_id, v_task.project_id, NULL,
+  VALUES (v_owner_id, v_task.project_id, v_actor_participant_id,
     'agent_task.cancelled', p_task_id, 'allowed', '{}'::jsonb);
   RETURN p_task_id;
 END
