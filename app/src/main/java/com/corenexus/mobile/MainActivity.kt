@@ -435,6 +435,7 @@ private fun GatewayScreen() {
 
     fun selectConnection(item: SavedGatewayConnection) {
         gatewayUrl = item.origin
+        accessToken = SecretVault(context).get(gatewayTokenKey(item.origin))
         connectionId = item.connectionId
         agentName = item.displayName
         grantId = item.grantId
@@ -663,10 +664,18 @@ private fun GatewayScreen() {
                 SecretVault(context).remove(gatewayTokenKey(origin))
                 connections = connections.filterNot { it.origin == origin }
                 saveGatewayConnections(context, connections)
-                accessToken = null
-                connectionId = ""
-                grantId = ""
-                prefs.edit().remove("connectionId").remove("displayName").remove("gatewayId").apply()
+                val next = connections.firstOrNull()
+                gatewayUrl = next?.origin.orEmpty()
+                accessToken = next?.let { SecretVault(context).get(gatewayTokenKey(it.origin)) }
+                connectionId = next?.connectionId.orEmpty()
+                agentName = next?.displayName.orEmpty()
+                grantId = next?.grantId.orEmpty()
+                capability = next?.capability.orEmpty()
+                provider = next?.provider.orEmpty()
+                model = next?.model.orEmpty()
+                val edit = prefs.edit().remove("connectionId").remove("displayName").remove("gatewayId")
+                if (next == null) edit.remove("origin") else edit.putString("origin", next.origin)
+                edit.apply()
                 status = if (ownerToken.length >= 32) "Remote connection revoked and removed from this device." else "Local connection removed. Ask the agent owner to revoke it remotely."
                 ownerToken = ""
             } },
