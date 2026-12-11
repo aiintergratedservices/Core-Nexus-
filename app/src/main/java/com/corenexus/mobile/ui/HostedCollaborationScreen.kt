@@ -115,6 +115,8 @@ fun HostedCollaborationScreen() {
     var voiceSynthesis by rememberSaveable { mutableStateOf(false) }
     var voiceDubbing by rememberSaveable { mutableStateOf(false) }
     var voiceConsentStatus by remember { mutableStateOf("") }
+    var voiceConsentLoaded by remember { mutableStateOf(false) }
+    var voiceConsentLoadAttempt by remember { mutableStateOf(0) }
     var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
     var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
@@ -182,10 +184,35 @@ fun HostedCollaborationScreen() {
     LaunchedEffect(selectedProjectId, signedIn) {
         voiceSession = null
         voiceConsentStatus = ""
+        voiceConsentLoaded = false
         voiceTranscription = false
         voiceTranslation = false
         voiceSynthesis = false
         voiceDubbing = false
+    }
+
+    LaunchedEffect(voiceSession?.id, currentParticipant?.id, api, voiceConsentLoadAttempt) {
+        val sessionId = voiceSession?.id
+        if (sessionId != null && currentParticipant != null && api != null) {
+            voiceConsentLoaded = false
+            try {
+                val savedConsent = api.getVoiceConsent(sessionId)
+                voiceTranscription = savedConsent.transcription
+                voiceTranslation = savedConsent.translation
+                voiceSynthesis = savedConsent.synthesis
+                voiceDubbing = savedConsent.voicePreservingDubbing
+                voiceConsentStatus = "Loaded your saved consent for this shared session."
+                voiceConsentLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                voiceConsentStatus = "Could not load your saved consent. Your choices remain locked until they can be retrieved."
+                error = e.message?.take(240) ?: "Could not load your saved voice consent."
+                voiceConsentLoaded = false
+            }
+        } else {
+            voiceConsentLoaded = false
+        }
     }
 
     LaunchedEffect(selectedProjectId, api, signedIn) {
@@ -680,27 +707,41 @@ fun HostedCollaborationScreen() {
                                 ) { Text("Create hosted voice session") }
                             } else {
                                 Text("Session ID: ${voiceSession?.id}", style = MaterialTheme.typography.labelSmall)
+                                if (!voiceConsentLoaded) {
+                                    Text(
+                                        if (voiceConsentStatus.startsWith("Could not load your saved consent"))
+                                            voiceConsentStatus
+                                        else "Loading your saved consent…",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    if (voiceConsentStatus.startsWith("Could not load your saved consent")) {
+                                        OutlinedButton(
+                                            onClick = { voiceConsentLoadAttempt += 1 },
+                                            enabled = !busy
+                                        ) { Text("Retry loading consent") }
+                                    }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Transcription", modifier = Modifier.weight(1f))
-                                    Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy)
+                                    Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy && voiceConsentLoaded)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Automatic translation", modifier = Modifier.weight(1f))
-                                    Switch(checked = voiceTranslation, onCheckedChange = { voiceTranslation = it }, enabled = !busy)
+                                    Switch(checked = voiceTranslation, onCheckedChange = { voiceTranslation = it }, enabled = !busy && voiceConsentLoaded)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Speech synthesis", modifier = Modifier.weight(1f))
                                     Switch(checked = voiceSynthesis, onCheckedChange = {
                                         voiceSynthesis = it
                                         if (!it) voiceDubbing = false
-                                    }, enabled = !busy)
+                                    }, enabled = !busy && voiceConsentLoaded)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Voice-preserving translated dubbing", modifier = Modifier.weight(1f))
                                     Switch(
                                         checked = voiceDubbing,
                                         onCheckedChange = { voiceDubbing = it },
-                                        enabled = !busy && voiceSynthesis
+                                        enabled = !busy && voiceConsentLoaded && voiceSynthesis
                                     )
                                 }
                                 Button(
@@ -723,7 +764,7 @@ fun HostedCollaborationScreen() {
                                             } finally { busy = false }
                                         }
                                     },
-                                    enabled = !busy && currentParticipant != null,
+                                    enabled = !busy && currentParticipant != null && voiceConsentLoaded,
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Save my voice consent") }
                             }

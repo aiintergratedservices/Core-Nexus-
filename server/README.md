@@ -34,6 +34,7 @@ Do not add `SUPABASE_SERVICE_ROLE_KEY` to this API's runtime environment. The fu
 - `POST /api/v1/delegations/{delegationId}/revoke`
 - `GET /api/v1/projects/{projectId}/voice-sessions` (discover the shared active session)
 - `POST /api/v1/voice/sessions`
+- `GET /api/v1/voice/sessions/{sessionId}/consents/me` (retrieve only the caller's own saved consent)
 - `PUT /api/v1/voice/sessions/{sessionId}/consents`
 
 The API validates input, but authorization is enforced by Supabase Auth and the RLS migration. Direct gateway pairing remains a client-to-owner-gateway flow. Hosted room registration adds only a participant identity and a separate explicit contribution delegation; this API does not proxy or store gateway bearer tokens.

@@ -199,6 +199,17 @@ paths:
                 projectId: {type: string, format: uuid}
       responses:
         '201': {description: Voice session created; media transport is not implied}
+  /voice/sessions/{sessionId}/consents/me:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      description: Retrieve only the authenticated participant's saved consent choices for this session.
+      responses:
+        '200': {description: Saved consent or explicit all-false defaults}
+        '403': {description: Caller is not a project member}
   /voice/sessions/{sessionId}/consents:
     parameters:
       - in: path

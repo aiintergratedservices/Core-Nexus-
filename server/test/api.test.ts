@@ -82,6 +82,51 @@ test("project members can list active shared voice sessions", async () => {
   assert.deepEqual(state.body, { sessions: rows });
 });
 
+test("voice consent retrieval is scoped to the authenticated participant", async () => {
+  const consent = {
+    session_id: "55555555-5555-4555-8555-555555555555",
+    participant_id: "33333333-3333-4333-8333-333333333333",
+    transcription: true,
+    translation: false,
+    synthesis: false,
+    voice_preserving_dubbing: false,
+    updated_at: "2026-12-11T00:00:00.000Z"
+  };
+  const filters: Array<[string, unknown]> = [];
+  const query: any = {
+    select: () => query,
+    eq: (column: string, value: unknown) => { filters.push([column, value]); return query; },
+    maybeSingle: async () => ({ data: consent, error: null })
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "ensure_core_nexus_participant") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+        throw new Error("Unexpected RPC");
+      },
+      from: (table: string) => {
+        assert.equal(table, "voice_consents");
+        return query;
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request(
+    "GET",
+    "/api/v1/voice/sessions/55555555-5555-4555-8555-555555555555/consents/me",
+    { authorization: "Bearer user-jwt" }
+  ), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { consent });
+  assert.deepEqual(filters, [
+    ["session_id", "55555555-5555-4555-8555-555555555555"],
+    ["participant_id", "33333333-3333-4333-8333-333333333333"]
+  ]);
+});
+
 test("voice consent requires explicit booleans and separate dubbing consent", () => {
   assert.equal(validateVoiceConsent({
     transcription: true, translation: true, synthesis: false, voicePreservingDubbing: true
