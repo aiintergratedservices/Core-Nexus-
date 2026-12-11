@@ -10,8 +10,8 @@ android {
         applicationId = "com.corenexus.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 62
-        versionName = "6.0.0-alpha"
+        versionCode = 63
+        versionName = "6.0.0-alpha.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
