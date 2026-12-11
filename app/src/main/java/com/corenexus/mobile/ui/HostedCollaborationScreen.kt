@@ -160,12 +160,16 @@ fun HostedCollaborationScreen() {
             val nextMessages = client.listMessages(projectId)
             val nextMembers = client.listMembers(projectId)
             val nextDelegations = client.listDelegations(projectId)
+            val nextVoiceSessions = client.listVoiceSessions(projectId)
             roomMessages.clear()
             roomMessages.addAll(nextMessages)
             roomMembers.clear()
             roomMembers.addAll(nextMembers)
             roomDelegations.clear()
             roomDelegations.addAll(nextDelegations)
+            if (voiceSession?.id !in nextVoiceSessions.map { it.id }) {
+                voiceSession = nextVoiceSessions.firstOrNull()
+            }
             error = null
         } catch (e: Exception) {
             error = e.message?.take(240) ?: "Could not load the hosted room."
@@ -664,6 +668,7 @@ fun HostedCollaborationScreen() {
                                             busy = true; error = null
                                             try {
                                                 voiceSession = api.createVoiceSession(selectedProjectId)
+                                                refreshRoom()
                                                 voiceConsentStatus = "Voice session created. Review each permission and save your consent."
                                             } catch (e: Exception) {
                                                 error = e.message?.take(240) ?: "Could not create voice session."
