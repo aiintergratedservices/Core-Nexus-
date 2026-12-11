@@ -23,6 +23,7 @@ Do not add `SUPABASE_SERVICE_ROLE_KEY` to this API's runtime environment. The fu
 ## Initial endpoints
 
 - `GET /api/v1/health`
+- `GET /api/v1/me` (bootstraps the signed-in owner's human participant identity)
 - `GET|POST /api/v1/projects`
 - `GET|POST /api/v1/projects/{projectId}/messages`
 - `GET /api/v1/projects/{projectId}/members`

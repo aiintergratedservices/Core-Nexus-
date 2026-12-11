@@ -159,6 +159,19 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
       }
 
+      if (pathname === "/me" && method === "GET") {
+        const participant = await supabase.rpc("ensure_core_nexus_participant");
+        if (participant.error || !uuid(participant.data)) {
+          return databaseFailure(res, participant.error ?? { code: "PARTICIPANT_NOT_READY" });
+        }
+        const result = await supabase.from("participants")
+          .select("id,subject_type,display_name,created_at")
+          .eq("id", participant.data)
+          .single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { ownerId, participant: result.data });
+      }
+
       if (pathname === "/projects" && method === "GET") {
         const result = await supabase.from("projects")
           .select("id,name,description,created_at,archived_at")

@@ -14,6 +14,13 @@ paths:
       security: []
       responses:
         '200': {description: Service health}
+  /me:
+    get:
+      description: Ensure and return the authenticated owner's stable human participant identity for room attribution.
+      responses:
+        '200': {description: Owner and human participant identity}
+        '401': {description: Authentication required}
+        '503': {description: Collaboration backend not configured}
   /projects:
     get:
       responses:

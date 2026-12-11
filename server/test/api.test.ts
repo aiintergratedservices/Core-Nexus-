@@ -70,6 +70,61 @@ test("health is public and reports no infrastructure details", async () => {
   assert.equal(state.headers["Cache-Control"], "no-store");
 });
 
+test("authenticated owner can bootstrap a stable human participant for message attribution", async () => {
+  const calls: string[] = [];
+  const participantQuery = {
+    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return this; },
+    single: async () => ({
+      data: {
+        id: "33333333-3333-4333-8333-333333333333",
+        subject_type: "human",
+        display_name: "Owner",
+        created_at: "2026-12-11T00:00:00.000Z"
+      },
+      error: null
+    })
+  };
+  const fakeClient = {
+    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+    rpc: async (name: string) => {
+      calls.push("rpc:" + name);
+      if (name === "ensure_core_nexus_owner") {
+        return { data: "22222222-2222-4222-8222-222222222222", error: null };
+      }
+      if (name === "ensure_core_nexus_participant") {
+        return { data: "33333333-3333-4333-8333-333333333333", error: null };
+      }
+      throw new Error("Unexpected RPC");
+    },
+    from: (table: string) => {
+      assert.equal(table, "participants");
+      return { select: (columns: string) => {
+        assert.equal(columns, "id,subject_type,display_name,created_at");
+        return participantQuery;
+      } };
+    }
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => fakeClient) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/me", { authorization: "Bearer user-jwt" }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, {
+    ownerId: "22222222-2222-4222-8222-222222222222",
+    participant: {
+      id: "33333333-3333-4333-8333-333333333333",
+      subject_type: "human",
+      display_name: "Owner",
+      created_at: "2026-12-11T00:00:00.000Z"
+    }
+  });
+  assert.ok(calls.includes("rpc:ensure_core_nexus_owner"));
+  assert.ok(calls.includes("rpc:ensure_core_nexus_participant"));
+  assert.ok(calls.includes("eq:id:33333333-3333-4333-8333-333333333333"));
+});
+
 test("protected routes reject requests without a bearer token before creating a database client", async () => {
   let clientCreated = false;
   const handler = createApiHandler({
