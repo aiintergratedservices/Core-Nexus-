@@ -1,5 +1,13 @@
 package com.corenexus.mobile
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import com.corenexus.mobile.data.GatewayContribution
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.corenexus.mobile.data.GatewayClient
 import com.corenexus.mobile.data.GatewayDiscovery
@@ -208,6 +216,8 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var remoteStatus by remember { mutableStateOf("") }
+    var remoteAgents by remember { mutableStateOf<List<GatewayContribution>>(emptyList()) }
+    var remoteRunning by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(ConvergencePhase.IDLE) }
 
     PageColumn(
@@ -215,6 +225,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
         "Run the local panel or invite your already-authorized remote agents into this device-local room. Hosted room synchronization is still in development."
     ) {
         Panel("Convergence", "Phase: ${phase.name}. Local events appear only when a panel actually runs.")
+        AgentBeamVisualization(remoteAgents, remoteRunning)
         if (events.isEmpty()) {
             Text("No local orchestration events yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -293,10 +304,16 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 running = true
                 error = null
                 remoteStatus = ""
+                val matchingAgents = GatewayConnectionStore(context).load().filter {
+                    it.grantId.isNotBlank() && it.projectId == projectId && it.purpose == taskPurpose
+                }
+                remoteAgents = matchingAgents.map { GatewayContribution(it.gatewayId, it.displayName, "working", "") }
+                remoteRunning = true
                 scope.launch {
                     try {
                         val results = runtime.runAuthorizedAgents(asked, projectId, taskPurpose)
                         require(results.isNotEmpty()) { "No connected agents have a saved grant for this exact project and purpose." }
+                        remoteAgents = results
                         messages.clear()
                         messages.addAll(runtime.messages.loadMessages())
                         val completed = results.count { it.status == "ok" }
@@ -306,7 +323,9 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                         prompt = ""
                     } catch (err: Exception) {
                         error = err.message ?: "Remote agent round failed"
+                        remoteAgents = remoteAgents.map { it.copy(status = "error", output = error.orEmpty()) }
                     } finally {
+                        remoteRunning = false
                         running = false
                     }
                 }
@@ -339,6 +358,8 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 messages.clear()
                 events.clear()
                 remoteStatus = ""
+                remoteAgents = emptyList()
+                remoteRunning = false
                 phase = ConvergencePhase.IDLE
             },
             enabled = messages.isNotEmpty() && !running,
@@ -348,6 +369,90 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             "This alpha stores room history on this device only; it is not encrypted or synced across devices. Remote agents receive only the task input allowed by their own active grants. Do not enter secrets.",
             style = MaterialTheme.typography.labelSmall
         )
+    }
+}
+
+@Composable
+private fun AgentBeamVisualization(contributions: List<GatewayContribution>, active: Boolean) {
+    val transition = rememberInfiniteTransition(label = "nexus-beam")
+    val travel by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_200), repeatMode = RepeatMode.Restart),
+        label = "information-sphere-travel"
+    )
+    val beam = Color(0xFFFFC857)
+    val failed = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.outline
+    val visible = contributions.take(6)
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(180.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val hub = Offset(size.width / 2f, size.height * 0.42f)
+                visible.forEachIndexed { index, agent ->
+                    val x = size.width * ((index + 1f) / (visible.size + 1f))
+                    val start = Offset(x, size.height * 0.84f)
+                    val color = when (agent.status) {
+                        "ok", "working" -> beam
+                        "error" -> failed
+                        else -> muted
+                    }
+                    drawLine(
+                        color = color.copy(alpha = if (agent.status == "skipped") 0.25f else 0.78f),
+                        start = start,
+                        end = hub,
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    if (active && agent.status == "working") {
+                        val progress = (travel + index * 0.19f) % 1f
+                        val sphere = Offset(
+                            start.x + (hub.x - start.x) * progress,
+                            start.y + (hub.y - start.y) * progress
+                        )
+                        drawCircle(Color(0xFFFFE7A3), radius = 7.dp.toPx(), center = sphere)
+                        drawCircle(beam.copy(alpha = 0.35f), radius = 12.dp.toPx(), center = sphere)
+                    }
+                    drawCircle(color.copy(alpha = 0.24f), radius = 17.dp.toPx(), center = start)
+                    drawCircle(color, radius = 10.dp.toPx(), center = start)
+                }
+                val pulse = if (active) travel * 7.dp.toPx() else 0f
+                drawCircle(beam.copy(alpha = 0.14f), radius = 35.dp.toPx() + pulse, center = hub)
+                drawCircle(beam.copy(alpha = 0.72f), radius = 22.dp.toPx() + pulse * 0.25f, center = hub)
+                drawCircle(Color(0xFFFFF3D1), radius = 9.dp.toPx(), center = hub)
+            }
+            Text(
+                "NEXUS",
+                modifier = Modifier.align(Alignment.Center).offset(y = (-14).dp),
+                color = Color(0xFF3B2B08),
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (visible.isEmpty()) {
+            Text(
+                "Connect and authorize agents in Personal Agent Gateway to light the room.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                visible.forEach { agent ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(agent.displayName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(
+                            agent.status.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (agent.status) {
+                                "ok", "working" -> MaterialTheme.colorScheme.primary
+                                "error" -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
