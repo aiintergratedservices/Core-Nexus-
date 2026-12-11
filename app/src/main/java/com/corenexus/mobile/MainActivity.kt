@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusTheme
+import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
 import kotlinx.coroutines.launch
 
@@ -169,10 +170,10 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
             Text("Contributions converge here", color = Color.White.copy(alpha = .8f))
         }
     }
-    Panel("What you can do now", "Run a local multi-agent panel offline. Themes persist. Voice switches are consent UI only.")
+    Panel("What you can do now", "Run a local multi-agent panel offline, then record Accept, Revise, or Reject. Themes persist. Voice switches are consent UI only.")
     Panel("What is not live yet", "Remote rooms, gateway pairing, and microphone or camera transport are not connected.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
-    OutlinedButton(onClick = { onOpen(Page.AGENTS) }, modifier = Modifier.fillMaxWidth()) { Text("Choose agents") }
+    OutlinedButton(onClick = { onOpen(Page.SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Theme and provider key") }
 }
 
 @Composable
@@ -242,7 +243,25 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             },
             enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (running) "Running panel\u2026" else "Run local panel") }
+        ) { Text(if (running) "Running panel..." else "Run local panel") }
+        Text("Owner decision", fontWeight = FontWeight.Bold)
+        Text(
+            "Accept, revise, or reject. This stays on the phone. It does not call a model or change a server.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Accept", "Revise", "Reject").forEach { choice ->
+                OutlinedButton(
+                    onClick = {
+                        runtime.recordOwner(choice)
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                    },
+                    enabled = messages.isNotEmpty() && !running,
+                    modifier = Modifier.weight(1f)
+                ) { Text(choice) }
+            }
+        }
         OutlinedButton(
             onClick = {
                 runtime.messages.clear()
@@ -333,7 +352,7 @@ private fun ConsentRow(label: String, checked: Boolean, onChecked: (Boolean) -> 
 @Composable
 private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = PageColumn(
     "Appearance and control",
-    "Choose a visual identity. Production accessibility checks remain a release gate."
+    "Choose a visual identity. A saved provider key stays on this device and is not used by the offline panel."
 ) {
     NexusTheme.entries.forEach { choice ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -342,5 +361,6 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = P
         }
     }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
-    Panel("Release status", "6.0 alpha. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")
+    KeyVaultPanel()
+    Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")
 }
