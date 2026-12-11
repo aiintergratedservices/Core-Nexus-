@@ -279,6 +279,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.participants pt
     WHERE pt.id = v_task.requester_participant_id AND pt.owner_id = v_owner_id
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.participants pt
+    WHERE pt.id = v_task.target_participant_id AND pt.owner_id = v_owner_id
   ) AND NOT nexus_private.is_project_owner(v_task.project_id) THEN
     RAISE EXCEPTION 'Only the requester or project owner may cancel this task' USING ERRCODE = '42501';
   END IF;
