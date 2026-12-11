@@ -454,7 +454,7 @@ private fun GatewayScreen() {
             modifier = Modifier.fillMaxWidth()
         ) { Text("Create owner-approved task grant") }
 
-        Divider()
+        HorizontalDivider()
         Text("Invoke the connected agent", fontWeight = FontWeight.Bold)
         OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(20_000) },
             modifier = Modifier.fillMaxWidth(), label = { Text("Task input") }, minLines = 3, enabled = !busy)
