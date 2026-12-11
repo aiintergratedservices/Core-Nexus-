@@ -2,7 +2,7 @@ name: Core Nexus 6.0 Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "release/6.0.0-alpha" ]
+    branches: [ "main", "release/6.0.0-alpha", "feat/**" ]
     paths:
       - "app/**"
       - "*.gradle.kts"
@@ -33,7 +33,6 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Unit tests
         run: gradle --no-daemon testDebugUnitTest
-        continue-on-error: true
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload debug APK
