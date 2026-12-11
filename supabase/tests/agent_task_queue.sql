@@ -32,8 +32,30 @@ INSERT INTO public.delegations(
   jsonb_build_object('approvedBy', 'owner-b')
 ) RETURNING id AS delegation_b \gset
 
--- Owner A queues a bounded task for Owner B's specifically delegated agent.
+-- Owner A can discover the target's safe purpose/action grant without seeing private consent details.
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+SELECT (
+  SELECT purpose = 'Contribute to this shared project'
+    AND allowed_actions = ARRAY['contribute']::text[]
+  FROM public.list_core_nexus_project_agent_grants(:'shared_project')
+  WHERE subject_participant_id = :'gateway_b'::uuid
+) AS safe_grant_visible \gset
+\if :safe_grant_visible
+  \echo PASS: project members can discover only the agent's approved purpose and actions
+\else
+  \echo FAIL: safe agent grant discovery did not return the approved scope
+  \quit 1
+\endif
+SELECT (count(*) = 0) AS private_grant_hidden
+FROM public.delegations WHERE subject_participant_id = :'gateway_b'::uuid \gset
+\if :private_grant_hidden
+  \echo PASS: project member cannot directly read another owner's private delegation row
+\else
+  \echo FAIL: private delegation row was exposed
+  \quit 1
+\endif
+
+-- Owner A queues a bounded task for Owner B's specifically delegated agent.
 SELECT public.create_core_nexus_agent_task(
   :'shared_project', :'participant_a', :'gateway_b',
   'Contribute to this shared project', 'Review the proposal and return a concise critique.',
