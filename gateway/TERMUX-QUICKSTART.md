@@ -13,7 +13,7 @@ cd "$HOME/CoreNexusGateway"
 node --version
 ~~~
 
-This runtime requires Node.js 20+. If Node is not already available, stop here rather than changing the existing Termux environment without reviewing the impact.
+This runtime requires Node.js 20.3+. If Node is not already available, stop here rather than changing the existing Termux environment without reviewing the impact.
 
 ## 2. Start the example agent
 
