@@ -37,8 +37,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
@@ -345,8 +343,12 @@ private fun GatewayScreen() {
     var discovery by remember { mutableStateOf<GatewayDiscovery?>(null) }
     var pairingCode by remember { mutableStateOf("") }
     var ownerToken by remember { mutableStateOf("") }
-    var projectId by rememberSaveable { mutableStateOf("") }
-    var purpose by rememberSaveable { mutableStateOf("Participate in this project room") }
+    var projectId by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.projectId.orEmpty())
+    }
+    var purpose by rememberSaveable {
+        mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.purpose ?: "Participate in this project room")
+    }
     var capability by rememberSaveable {
         mutableStateOf(initialConnections.firstOrNull { it.origin == initialOrigin }?.capability.orEmpty())
     }
@@ -558,8 +560,9 @@ private fun GatewayScreen() {
 
         Button(
             onClick = { runGatewayAction {
-                val ready = connections.filter { it.grantId.isNotBlank() }
-                require(ready.isNotEmpty()) { "Connect and authorize at least one agent first." }
+                val authorized = connections.filter { it.grantId.isNotBlank() }
+                val ready = authorized.filter { it.projectId == projectId && it.purpose == purpose }
+                require(ready.isNotEmpty()) { "No saved agent grant matches this exact project and task purpose." }
                 require(projectId.isNotBlank() && purpose.isNotBlank() && prompt.isNotBlank()) {
                     "Project, exact purpose, and task input are required."
                 }
@@ -580,10 +583,12 @@ private fun GatewayScreen() {
                         }
                     }.awaitAll()
                 }
-                output = results.joinToString("\n\n")
-                status = "Completed parallel requests to ${ready.size} authorized agent(s)."
+                val skipped = authorized.filterNot { it.projectId == projectId && it.purpose == purpose }
+                    .map { "${it.displayName}: skipped because its grant belongs to a different project/task scope." }
+                output = (results + skipped).joinToString("\n\n")
+                status = "Completed parallel requests to ${ready.size} authorized agent(s); ${skipped.size} out-of-scope agent(s) were not called."
             } },
-            enabled = connections.any { it.grantId.isNotBlank() } && projectId.isNotBlank() &&
+            enabled = connections.any { it.grantId.isNotBlank() && it.projectId == projectId && it.purpose == purpose } && projectId.isNotBlank() &&
                 purpose.isNotBlank() && prompt.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (busy) "Agents responding..." else "Ask all authorized agents in parallel") }
