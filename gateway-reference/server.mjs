@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const json = (res, status, body) => {
   const payload = JSON.stringify(body);
@@ -7,10 +7,6 @@ const json = (res, status, body) => {
   res.end(payload);
 };
 const digest = value => createHash("sha256").update(value).digest("hex");
-const safeEqual = (a, b) => {
-  const x = Buffer.from(a); const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-};
 async function readJson(req, maxBytes) {
   let size = 0; const chunks = [];
   for await (const chunk of req) {
@@ -42,7 +38,7 @@ export function createGatewayServer({
   }
   const replay = new Map();
   const buckets = new Map();
-  const capabilities = ["provider.invoke", "model.list", "task.cancel"];
+  const capabilities = ["provider.invoke"];
 
   const server = createServer(async (req, res) => {
     const requestId = randomUUID();
