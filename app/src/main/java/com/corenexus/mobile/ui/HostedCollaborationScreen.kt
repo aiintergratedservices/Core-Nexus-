@@ -76,6 +76,7 @@ fun HostedCollaborationScreen() {
 
     val signedIn = authStatus is SessionStatus.Authenticated
     val signedInEmail = (authStatus as? SessionStatus.Authenticated)?.session?.user?.email.orEmpty()
+    val signedInUserId = (authStatus as? SessionStatus.Authenticated)?.session?.user?.id.orEmpty()
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var displayName by rememberSaveable { mutableStateOf("") }
@@ -210,6 +211,10 @@ fun HostedCollaborationScreen() {
             }
         } else {
             Text("Signed in as $signedInEmail", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Your invitation ID: $signedInUserId. Share this ID with someone who wants to invite you to a project.",
+                style = MaterialTheme.typography.bodySmall
+            )
             if (!apiConfigured || api == null) {
                 Text("Supabase Auth is configured, but NEXUS_API_BASE_URL is not. Deploy the Vercel API and set its HTTPS origin to enable projects and invitations.")
                 OutlinedButton(onClick = {
@@ -472,7 +477,7 @@ fun HostedCollaborationScreen() {
                     }
                 }
 
-                OutlinedTextField(value = inviteeSubject, onValueChange = { inviteeSubject = it.take(64) }, modifier = Modifier.fillMaxWidth(), label = { Text("Invitee Supabase user ID") }, singleLine = true)
+                OutlinedTextField(value = inviteeSubject, onValueChange = { inviteeSubject = it.take(64) }, modifier = Modifier.fillMaxWidth(), label = { Text("Invitee Supabase user ID (36-character ID)") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = inviteRole == "contributor", onClick = { inviteRole = "contributor" }, label = { Text("Contributor") })
                     FilterChip(selected = inviteRole == "observer", onClick = { inviteRole = "observer" }, label = { Text("Observer") })
