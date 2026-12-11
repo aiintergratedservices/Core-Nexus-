@@ -379,3 +379,59 @@ test("task failure accepts only a short code, never exception text", async () =>
     { authorization: "Bearer user-jwt" }, { failureCode: "SECRET=do-not-send" }), invalid.res);
   assert.equal(invalid.state.status, 400);
 });
+
+test("project members can read only the safe agent grant metadata RPC", async () => {
+  const calls: string[] = [];
+  const grants = [{
+    delegation_id: "88888888-8888-4888-8888-888888888888",
+    subject_participant_id: "55555555-5555-4555-8555-555555555555",
+    purpose: "Contribute to this shared project",
+    allowed_actions: ["contribute"],
+    expires_at: "2026-12-12T00:00:00.000Z",
+    revoked_at: null
+  }];
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push(name);
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "list_core_nexus_project_agent_grants") {
+          assert.equal(args?.p_project_id, "44444444-4444-4444-8444-444444444444");
+          return { data: grants, error: null };
+        }
+        throw new Error("Unexpected RPC");
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/projects/44444444-4444-4444-8444-444444444444/agent-grants",
+    { authorization: "Bearer user-jwt" }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { grants });
+  assert.ok(calls.includes("list_core_nexus_project_agent_grants"));
+});
+
+test("project members can list the shared agent task queue", async () => {
+  const taskRows = [{ id: "66666666-6666-4666-8666-666666666666", status: "queued" }];
+  const query: any = {
+    select() { return this; },
+    eq(column: string, value: string) { assert.equal(column, "project_id"); assert.equal(value, "44444444-4444-4444-8444-444444444444"); return this; },
+    order() { return this; },
+    limit: async () => ({ data: taskRows, error: null })
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async () => ({ data: "22222222-2222-4222-8222-222222222222", error: null }),
+      from: (table: string) => { assert.equal(table, "agent_tasks"); return query; }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/projects/44444444-4444-4444-8444-444444444444/agent-tasks",
+    { authorization: "Bearer user-jwt" }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { tasks: taskRows });
+});
