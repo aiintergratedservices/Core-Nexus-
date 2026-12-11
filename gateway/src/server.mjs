@@ -1,6 +1,6 @@
 import http from "node:http";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
@@ -90,7 +90,7 @@ export function createGatewayServer({
     const envelope = JSON.stringify({ version: 1, iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), ciphertext: ciphertext.toString("base64") });
     const directory = dirname(stateFile);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    chmodSync(directory, 0o700);
+    if ((statSync(directory).mode & 0o077) !== 0) throw new Error("state directory permissions must be owner-only (0700)");
     const temporary = stateFile + ".tmp-" + process.pid;
     writeFileSync(temporary, envelope, { mode: 0o600 });
     chmodSync(temporary, 0o600);
