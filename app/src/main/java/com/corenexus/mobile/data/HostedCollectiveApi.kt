@@ -233,22 +233,23 @@ class HostedCollectiveApi(
 
         fun normalizeBaseUrl(value: String): String {
             val text = value.trim().trimEnd('/')
-            val parsed = runCatching { URL(text) }.getOrElse {
+            val parsed = runCatching { URI(text) }.getOrElse {
                 throw IllegalArgumentException("Enter a valid hosted API URL.")
             }
-            val host = parsed.host.lowercase()
+            val host = parsed.host?.lowercase().orEmpty()
             val loopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
-            require(parsed.protocol == "https" || (parsed.protocol == "http" && loopback)) {
+            require(parsed.scheme == "https" || (parsed.scheme == "http" && loopback)) {
                 "Hosted collaboration requires HTTPS. HTTP is allowed only for localhost testing."
             }
-            require(parsed.userInfo == null && parsed.query == null && parsed.ref == null) {
+            require(parsed.userInfo == null && parsed.query == null && parsed.fragment == null) {
                 "The hosted API URL cannot contain credentials, query parameters, or fragments."
             }
-            require(parsed.path.isEmpty() || parsed.path == "/api/v1") {
+            require(parsed.path.isEmpty() || parsed.path == "/" || parsed.path == "/api/v1") {
                 "The hosted API URL must point to the API root, optionally ending in /api/v1."
             }
             require(host.isNotBlank()) { "A hosted API host is required." }
-            return text
+            val normalized = text.trimEnd('/')
+            return if (parsed.path == "/api/v1") normalized else "$normalized/api/v1"
         }
     }
 }
