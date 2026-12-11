@@ -66,7 +66,7 @@ test("any provider-neutral agent adapter can receive an explicitly granted invoc
     method: "POST",
     token: paired.accessToken,
     body: {
-      requestId, grantId: grant.grantId, projectId: "project-123",
+      requestId, sentAt: new Date().toISOString(), grantId: grant.grantId, projectId: "project-123",
       purpose: "Review the selected design brief", provider: "kortana-local",
       model: "agent-v1", input: "Review this one selected brief."
     }
@@ -82,7 +82,7 @@ test("any provider-neutral agent adapter can receive an explicitly granted invoc
 test("rejects replayed request identifiers", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const body = {
-    requestId: randomUUID(), grantId: grant.grantId, projectId: "project-123",
+    requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId, projectId: "project-123",
     purpose: "Review the selected design brief", provider: "custom-provider",
     model: "local-model", input: "One request."
   };
@@ -95,7 +95,7 @@ test("rejects replayed request identifiers", async (t) => {
 test("denies cross-project use and provider/model expansion", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const base = {
-    requestId: randomUUID(), grantId: grant.grantId, projectId: "another-project",
+    requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId, projectId: "another-project",
     purpose: "Review the selected design brief", provider: "custom-provider",
     model: "local-model", input: "Do not leak this."
   };
@@ -115,7 +115,7 @@ test("owner revocation blocks the next invocation", async (t) => {
   const invocation = await request("/v1/invocations", {
     method: "POST", token: paired.accessToken,
     body: {
-      requestId: randomUUID(), grantId: grant.grantId, projectId: "project-123",
+      requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId, projectId: "project-123",
       purpose: "Review the selected design brief", provider: "kortana-local",
       model: "agent-v1", input: "This must be denied."
     }
