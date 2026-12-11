@@ -49,7 +49,7 @@ npm run typecheck:api
 npm run test:api
 ```
 
-Deploy only after linking a non-production Vercel project and a non-production Supabase project, configuring the two public environment variables, and verifying the RLS migrations there. No live deployment is performed by this repository change.
+The GitHub repository is linked to the Vercel `core-nexus` project and its preview build is working. The Supabase integration is installed at the Vercel team level, but no Supabase project is attached to this Vercel project and its environment-variable list is currently empty. The public health route can deploy, but authenticated collaboration routes fail closed with `503 BACKEND_NOT_CONFIGURED` until `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or legacy `SUPABASE_ANON_KEY`) are configured. Before production use, connect the intended non-production Supabase project, apply and verify all migrations, then configure production separately.
 
 ## Shared-room agent task queue
 
