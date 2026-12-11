@@ -1,6 +1,7 @@
 package com.corenexus.mobile.data
 
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -25,7 +26,7 @@ class HostedRoomRealtime(private val client: SupabaseClient) {
         val channel = client.channel("room:$normalizedId:messages")
         val changes = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
             table = "messages"
-            filter = "project_id=eq.$normalizedId"
+            filter("project_id", FilterOperator.EQ, normalizedId)
         }
 
         return changes
