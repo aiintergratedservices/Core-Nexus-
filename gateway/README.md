@@ -1,0 +1,126 @@
+# Universal Personal Agent Gateway (reference runtime)
+
+This is the first runnable, provider-neutral gateway implementation for Core Nexus. It is **not limited to OpenAI, Anthropic, or Google**. Any personal assistant can participate if its owner (or developer) implements the small adapter interface and the open HTTP contract.
+
+## What makes an agent compatible
+
+The agent host implements:
+- `GET /.well-known/personal-agent-gateway` for public capability discovery.
+- `POST /v1/pairing/exchange` for owner-approved pairing.
+- `POST /v1/grants` and `POST /v1/grants/{id}/revoke` for owner-controlled, project/task-scoped grants.
+- `POST /v1/invocations` for authenticated, scoped agent work.
+- `POST /v1/connections/{id}/revoke` to disconnect an installation.
+
+This reference server supplies those routes. A non-Node agent can implement the same contract in Python, Go, Rust, Java, Kotlin, or any language that can serve HTTPS. Provider identifiers and model identifiers are opaque strings; they are not hard-coded to brand names.
+
+## Security model
+
+- The agent remains the provider-credential custodian. Nexus never receives provider API keys.
+- Pairing requires an owner-held pairing code. The exchanged bearer token is random, expires, and is stored hashed in gateway memory.
+- Every invocation requires a separate owner-created grant bound to one paired Nexus connection, project, exact purpose, provider/model allowlists, expiry, and bounded input/output/invocation limits.
+- Request timestamps must be within five minutes; request IDs are replay-protected.
+- Grant and connection revocation abort active work where the adapter honors AbortSignal and suppresses output if authorization was revoked while work was running.
+- Remote traffic requires HTTPS. The server permits loopback HTTP for local development. If deployed behind a TLS reverse proxy, set `NEXUS_TRUST_PROXY=true` only when the proxy strips and sets `X-Forwarded-Proto` itself.
+- The adapter receives only the explicitly supplied input. It has no automatic access to private memories; the adapter author must not add broad memory/tool access.
+
+## Quick start
+
+Requires Node.js 20 or newer. No third-party npm packages are required.
+
+1. Create a trusted adapter module, for example `my-agent.mjs`:
+
+```js
+export async function invoke({ provider, model, input, purpose, projectId, signal }) {
+  // Route to your own agent runtime here. Keep provider keys and private memory
+  // inside your own host. Enforce your own policy before using tools or memory.
+  if (signal.aborted) throw new Error("cancelled");
+  return await myExistingAgent.respond({ provider, model, input, purpose, projectId, signal });
+}
+```
+
+2. Configure long random owner and pairing secrets. Do not commit them:
+
+```sh
+export NEXUS_OWNER_TOKEN="$(openssl rand -hex 32)"
+export NEXUS_PAIRING_CODE="$(openssl rand -hex 16)"
+export NEXUS_AGENT_ADAPTER="$PWD/my-agent.mjs"
+export NEXUS_GATEWAY_NAME="My Personal Agent"
+export NEXUS_SUPPORTED_PROVIDERS="my-agent,local-model,custom-provider"
+node gateway/src/cli.mjs
+```
+
+The launcher binds to `127.0.0.1:8787` by default. For remote access, expose it only through a properly configured HTTPS reverse proxy or private network. Do not expose the development pairing code or owner token in logs, URLs, source control, or client-side code.
+
+## Pair and authorize
+
+Pairing exchange (the owner supplies the pairing code to the Nexus pairing flow):
+
+```sh
+curl -sS -X POST https://YOUR-GATEWAY/v1/pairing/exchange \
+  -H 'Content-Type: application/json' \
+  -d '{"pairingCode":"YOUR_OWNER_APPROVED_PAIRING_CODE"}'
+```
+
+The response contains an access token and `connectionId`. Treat the access token like a password. It is shown once.
+
+Create a task-specific grant using the owner token. Use the exact project identifier and purpose the owner approves:
+
+```sh
+curl -sS -X POST https://YOUR-GATEWAY/v1/grants \
+  -H "Authorization: Bearer $NEXUS_OWNER_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "connectionId":"CONNECTION_ID_FROM_PAIRING",
+    "projectId":"PROJECT_ID",
+    "purpose":"Review the selected design brief",
+    "allowedProviders":["my-agent"],
+    "allowedModels":["my-model"],
+    "expiresAt":"2027-01-01T00:00:00Z",
+    "maxInputChars":4000,
+    "maxOutputChars":12000,
+    "maxInvocations":20
+  }'
+```
+
+Invoke with the paired access token and grant. Every request uses a new request ID and a current timestamp:
+
+```sh
+curl -sS -X POST https://YOUR-GATEWAY/v1/invocations \
+  -H "Authorization: Bearer PAIRED_ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "requestId":"REPLACE_WITH_A_NEW_UUID",
+    "sentAt":"2026-12-10T23:00:00Z",
+    "grantId":"GRANT_ID",
+    "projectId":"PROJECT_ID",
+    "purpose":"Review the selected design brief",
+    "provider":"my-agent",
+    "model":"my-model",
+    "input":"Only the owner-approved project context goes here."
+  }'
+```
+
+Revoke a task grant or disconnect a paired Nexus installation:
+
+```sh
+curl -X POST https://YOUR-GATEWAY/v1/grants/GRANT_ID/revoke -H "Authorization: Bearer $NEXUS_OWNER_TOKEN"
+curl -X POST https://YOUR-GATEWAY/v1/connections/CONNECTION_ID/revoke -H "Authorization: Bearer $NEXUS_OWNER_TOKEN"
+```
+
+## Current alpha limitations — read before deployment
+
+This reference runtime is a working protocol/dev server, **not a production-ready public service yet**:
+- Pairing tokens, grants, replay records, rate counters, and audit events are in memory. Restarting the process invalidates them. A durable encrypted store and migrations are required for production.
+- The initial runtime supports complete text responses, not streaming, tool delegation, media, or remote task cancellation.
+- The Nexus Android app and a hosted Nexus collaboration backend are not yet wired to this runtime. The contract and conformance tests are the integration boundary.
+- Pairing uses a configured owner code; production needs short-lived, one-time QR pairing, owner identity proof, and key rotation UX.
+- Deploy behind TLS, use a private network or allowlisted ingress, rotate secrets, and perform an independent security review before public multi-tenant use.
+
+## Conformance tests
+
+```sh
+cd gateway
+npm test
+```
+
+The tests cover public discovery, generic provider-neutral invocation, explicit pairing, project and provider/model scope denial, replay rejection, and owner revocation. CI runs them on Node.js 22.

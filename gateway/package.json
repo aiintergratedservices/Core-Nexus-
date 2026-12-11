@@ -1,0 +1,13 @@
+{
+  "name": "@core-nexus/personal-agent-gateway",
+  "version": "1.0.0-alpha.1",
+  "private": false,
+  "type": "module",
+  "description": "Provider-neutral, owner-approved gateway contract and reference runtime for personal AI agents.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test"
+  },
+  "license": "Apache-2.0"
+}

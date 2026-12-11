@@ -22,6 +22,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.model.AgentConfig
+import com.corenexus.mobile.model.AgentIdentity
+import com.corenexus.mobile.model.IdentityDesigner
+import com.corenexus.mobile.model.IdentityForm
+import com.corenexus.mobile.model.IdentityPalette
 import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusTheme
 import com.corenexus.mobile.ui.KeyVaultPanel
@@ -40,7 +44,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val label: String) {
-    HOME("Home"), ROOM("Collective"), AGENTS("Agents"), GATEWAY("Gateway"), VOICE("Voice"), SETTINGS("Settings")
+    HOME("Home"), ROOM("Collective"), AGENTS("Agents"), IDENTITY("AI Identity"), GATEWAY("Gateway"), VOICE("Voice"), SETTINGS("Settings")
 }
 
 private const val UI_PREFS = "core_nexus_ui"
@@ -69,6 +73,7 @@ private fun NexusApp() {
     val context = LocalContext.current
     var page by remember { mutableStateOf(Page.HOME) }
     var theme by remember { mutableStateOf(loadTheme(context)) }
+    var identity by remember { mutableStateOf(AgentIdentity.load(context)) }
     var transcription by rememberSaveable { mutableStateOf(false) }
     var translation by rememberSaveable { mutableStateOf(false) }
     var synthesis by rememberSaveable { mutableStateOf(false) }
@@ -80,7 +85,7 @@ private fun NexusApp() {
         Scaffold(
             bottomBar = {
                 NavigationBar {
-                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.GATEWAY, Page.VOICE, Page.SETTINGS).forEach { item ->
+                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.SETTINGS).forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
@@ -90,6 +95,7 @@ private fun NexusApp() {
                                         Page.HOME -> Icons.Default.Home
                                         Page.ROOM -> Icons.Default.Groups
                                         Page.AGENTS -> Icons.Default.Psychology
+                                        Page.IDENTITY -> Icons.Default.Face
                                         Page.GATEWAY -> Icons.Default.Hub
                                         Page.VOICE -> Icons.Default.Translate
                                         Page.SETTINGS -> Icons.Default.Settings
@@ -112,6 +118,7 @@ private fun NexusApp() {
                     Page.HOME -> HomeScreen(onOpen = { page = it })
                     Page.ROOM -> CollectiveScreen(runtime)
                     Page.AGENTS -> AgentsScreen(runtime)
+                    Page.IDENTITY -> IdentityScreen(identity) { next -> identity = next; AgentIdentity.save(context, next) }
                     Page.GATEWAY -> GatewayScreen()
                     Page.VOICE -> VoiceScreen(
                         transcription, { transcription = it },
@@ -122,7 +129,7 @@ private fun NexusApp() {
                     Page.SETTINGS -> SettingsScreen(theme = theme, onTheme = {
                         theme = it
                         saveTheme(context, it)
-                    })
+                    }, onOpen = { page = it })
                 }
             }
         }
@@ -173,6 +180,7 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
     Panel("What you can do now", "Run a local multi-agent panel offline, then record Accept, Revise, or Reject. Themes persist. Voice switches are consent UI only.")
     Panel("What is not live yet", "Remote rooms, gateway pairing, and microphone or camera transport are not connected.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
+    Button(onClick = { onOpen(Page.IDENTITY) }, modifier = Modifier.fillMaxWidth()) { Text("Design your AI identity") }
     OutlinedButton(onClick = { onOpen(Page.SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Theme and provider key") }
 }
 
@@ -312,14 +320,86 @@ private fun AgentRow(agent: AgentConfig, canToggle: Boolean, onEnabled: (Boolean
 }
 
 @Composable
-private fun GatewayScreen() = PageColumn(
-    "Personal Agent Gateway",
-    "Use an assistant's existing provider connections through a secure, owner-approved bridge."
-) {
-    Panel("Pair a compatible assistant", "Capability discovery, one-time owner pairing, short-lived scoped tokens, replay protection, and revocation are required.")
-    Panel("Your provider secrets stay there", "Core Nexus must never read or copy API keys from your assistant's environment.")
-    Panel("Compatibility", "Only assistants implementing the published Gateway contract and passing conformance tests can connect.")
-    Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
+private fun GatewayScreen() {
+    val context = LocalContext.current
+    val client = remember(context) { com.corenexus.mobile.data.PersonalAgentGatewayClient(context) }
+    val scope = rememberCoroutineScope()
+    var gatewayUrl by rememberSaveable { mutableStateOf("") }
+    var pairingCode by rememberSaveable { mutableStateOf("") }
+    var discovery by remember { mutableStateOf<com.corenexus.mobile.data.GatewayDiscovery?>(null) }
+    var connection by remember { mutableStateOf(client.connectionSummary().orEmpty()) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    PageColumn(
+        "Personal Agent Gateway",
+        "Connect Kortana or any compatible personal assistant. Provider secrets stay inside that assistant."
+    ) {
+        OutlinedTextField(
+            value = gatewayUrl, onValueChange = { gatewayUrl = it.take(300) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Gateway URL (HTTPS required remotely)") },
+            placeholder = { Text("https://my-agent.example") }
+        )
+        Button(
+            onClick = {
+                busy = true
+                status = "Discovering capabilities…"
+                scope.launch {
+                    val result = runCatching {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.discover(gatewayUrl) }
+                    }
+                    result.onSuccess { discovery = it; status = "Compatible contract discovered." }
+                        .onFailure { status = it.message ?: "Discovery failed." }
+                    busy = false
+                }
+            },
+            enabled = gatewayUrl.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Connecting…" else "Discover assistant") }
+
+        discovery?.let { agent ->
+            Panel(agent.displayName, "Gateway ID: ${agent.gatewayId}\nContract: ${agent.contractVersion}\nCapabilities: ${agent.capabilities.joinToString().ifBlank { "none advertised" }}\nProviders: ${agent.supportedProviders.joinToString().ifBlank { "not listed" }}")
+            OutlinedTextField(
+                value = pairingCode, onValueChange = { pairingCode = it.take(128) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Owner-approved one-time pairing code") }
+            )
+            Button(
+                onClick = {
+                    busy = true
+                    status = "Exchanging owner-approved pairing code…"
+                    scope.launch {
+                        val result = runCatching {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.pair(gatewayUrl, pairingCode) }
+                        }
+                        result.onSuccess {
+                            connection = "Paired · connection ${it.connectionId} · expires ${it.expiresAt}"
+                            pairingCode = ""
+                            status = "Paired. The access token is encrypted in Android Keystore."
+                        }.onFailure { status = it.message ?: "Pairing failed." }
+                        busy = false
+                    }
+                },
+                enabled = pairingCode.isNotBlank() && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Pair this device") }
+        }
+
+        if (connection.isNotBlank()) {
+            Panel("Connected assistant", connection)
+            OutlinedButton(onClick = {
+                client.disconnectLocally()
+                connection = ""
+                status = "Local token removed. Revoke the connection at the gateway owner as well."
+            }, modifier = Modifier.fillMaxWidth()) { Text("Disconnect this device") }
+        }
+        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary)
+        Panel("Permission boundary", "Pairing alone does not authorize model calls. Each project task still requires a separate owner-created grant. Nexus never receives provider API keys or unrestricted private memory.")
+        Panel("Independent builders welcome", "Any self-hosted, open-source, experimental, or custom assistant can implement the published contract. Brand names are not an allowlist.")
+        Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
+        Text("Alpha limitation: this screen discovers and pairs. Project grant creation and live agent invocation are the next integration step.", style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
@@ -349,8 +429,68 @@ private fun ConsentRow(label: String, checked: Boolean, onChecked: (Boolean) -> 
     }
 }
 
+
 @Composable
-private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = PageColumn(
+private fun IdentityScreen(identity: AgentIdentity, onIdentity: (AgentIdentity) -> Unit) = PageColumn(
+    "Your AI, its own identity",
+    "Choose a starting form, create something original, or invite your assistant to design the way it wants to be represented. Identity settings are free and saved on this device."
+) {
+    val paletteColors = identity.palette.colors.map { Color(it) }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(116.dp).background(Brush.linearGradient(paletteColors), RoundedCornerShape(if (identity.form == IdentityForm.GEOMETRIC) 24.dp else 58.dp)), contentAlignment = Alignment.Center) {
+                Text(identity.symbol, style = MaterialTheme.typography.displayLarge, color = Color.White)
+            }
+            Text(identity.name.ifBlank { "My AI" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("${identity.form.label} · ${identity.palette.label}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    OutlinedTextField(value = identity.name, onValueChange = { onIdentity(identity.copy(name = it.take(40))) }, label = { Text("Assistant name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    Text("Choose a form", fontWeight = FontWeight.Bold)
+    IdentityForm.entries.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { form ->
+                FilterChip(selected = identity.form == form, onClick = { onIdentity(identity.copy(form = form, symbol = if (form == IdentityForm.CUSTOM) "✧" else form.symbol)) }, label = { Text("${form.symbol} ${form.label}") }, modifier = Modifier.weight(1f))
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    Text("Color language", fontWeight = FontWeight.Bold)
+    IdentityPalette.entries.forEach { palette ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = identity.palette == palette, onClick = { onIdentity(identity.copy(palette = palette)) })
+            Text(palette.label)
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { palette.colors.forEach { color -> Box(Modifier.size(18.dp).background(Color(color), RoundedCornerShape(9.dp))) } }
+        }
+    }
+    Text("Signature mark", fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf("✦", "◈", "◎", "☯", "⚡", "❋", "🐉", "🦊", "⬡").forEach { mark ->
+            FilterChip(selected = identity.symbol == mark, onClick = { onIdentity(identity.copy(symbol = mark)) }, label = { Text(mark) })
+        }
+    }
+    Text("Who designs the identity?", fontWeight = FontWeight.Bold)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = identity.designer == IdentityDesigner.OWNER, onClick = { onIdentity(identity.copy(designer = IdentityDesigner.OWNER, assistantProposalPending = false)) })
+        Column(Modifier.weight(1f)) { Text("I'll design it"); Text("Full creative control stays with you.", style = MaterialTheme.typography.bodySmall) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = identity.designer == IdentityDesigner.ASSISTANT, onClick = { onIdentity(identity.copy(designer = IdentityDesigner.ASSISTANT)) })
+        Column(Modifier.weight(1f)) { Text("Let my assistant design itself"); Text("It can propose a look when connected assistant invocation is available.", style = MaterialTheme.typography.bodySmall) }
+    }
+    OutlinedTextField(value = identity.designBrief, onValueChange = { onIdentity(identity.copy(designBrief = it.take(600))) }, modifier = Modifier.fillMaxWidth(), label = { Text("Creative brief (optional)") }, placeholder = { Text("An ancient forest intelligence made of living light and floating leaves…") }, minLines = 3)
+    if (identity.designer == IdentityDesigner.ASSISTANT) {
+        Button(onClick = { onIdentity(identity.copy(assistantProposalPending = true)) }, modifier = Modifier.fillMaxWidth()) { Text("Save self-design request") }
+        if (identity.assistantProposalPending) {
+            Text("Your request is saved. A connected assistant can create and return a proposal once live gateway/provider invocation is enabled; no design has been generated yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+    Panel("Open-ended by design", "These presets are starting points, not limits. The identity format is designed to grow into layered materials, animation, custom geometry, uploaded artwork, and original agent-created designs. No paid kits or marketplace restrictions at launch.")
+}
+
+@Composable
+private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onOpen: (Page) -> Unit) = PageColumn(
     "Appearance and control",
     "Choose a visual identity. A saved provider key stays on this device and is not used by the offline panel."
 ) {
@@ -360,6 +500,8 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = P
             Text(choice.label)
         }
     }
+    Button(onClick = { onOpen(Page.GATEWAY) }, modifier = Modifier.fillMaxWidth()) { Text("Personal Agent Gateway") }
+    OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
     Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")

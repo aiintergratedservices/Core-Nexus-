@@ -18,8 +18,8 @@ Core Nexus is a human-owned collaboration platform where people, their personal 
 ## Not connected yet
 
 - Live provider APIs (OpenAI, Anthropic, Gemini, xAI, Ollama slots exist but stay disabled and have no network adapter).
-- Personal Agent Gateway pairing and invocation.
-- Multi-user backend (schema and OpenAPI exist under `server/`; no runtime).
+- Personal Agent Gateway reference runtime now exists under `gateway/`: open provider-neutral discovery, owner-approved pairing, scoped grants, complete invocation, replay/rate checks, and revocation. The Nexus Android pairing UI and hosted Nexus backend integration are still pending.
+- Multi-user collaboration backend (schema and OpenAPI exist under `server/`; no hosted runtime yet).
 - Voice/video transport.
 
 ## Product pillars

@@ -41,6 +41,11 @@ JVM unit tests (JUnit 4, `kotlinx-coroutines-test`, `org.json`) in `app/src/test
 
 Run: `./gradlew testDebugUnitTest`
 
+## Implemented since the initial status snapshot
+
+- **Universal Personal Agent Gateway reference runtime** (`gateway/`): provider-neutral discovery, owner-approved pairing, expiring bearer tokens, project/task/provider/model-scoped grants, bounded invocations, timestamp/replay checks, rate limits, active-work abort on revocation, and a minimal audit trail. It accepts arbitrary provider/model identifiers and a local agent adapter; no brand-specific adapter is required. Node.js 20+, no third-party runtime dependencies.
+- **Gateway CI**: Node.js 22 conformance tests cover discovery, generic invocation, pairing rejection, project/provider scope, replay protection, and owner grant revocation.
+
 ## Not yet implemented
 
 - Multi-agent turns across several configured agents in one room prompt.
@@ -48,4 +53,4 @@ Run: `./gradlew testDebugUnitTest`
 - Additional adapters: xAI Grok, DeepSeek, Mistral, local Ollama, custom OpenAI-compatible base URLs.
 - Streaming responses.
 - Live voice and media transport.
-- Gateway transport.
+- Nexus Android pairing UI and hosted Nexus backend integration for the Personal Agent Gateway. A standalone Node.js reference runtime now exists under `gateway/`; it is alpha-only and uses in-memory grants/tokens.
