@@ -138,7 +138,7 @@ SELECT (SELECT status = 'cancelled' FROM public.agent_tasks WHERE id = :'decline
 \endif
 
 -- Revocation prevents new tasks even if the agent remains a room member.
-UPDATE public.delegations SET revoked_at = now() WHERE id = :'delegation_b'::uuid;
+SELECT public.revoke_core_nexus_delegation(:'delegation_b');
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
 DO $revocation$
 BEGIN
