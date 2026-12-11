@@ -2,6 +2,7 @@ package com.corenexus.mobile.data
 
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
