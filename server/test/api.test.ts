@@ -377,5 +377,5 @@ test("task failure accepts only a short code, never exception text", async () =>
   const invalid = responseRecorder();
   await handler(request("POST", "/api/v1/agent-tasks/66666666-6666-4666-8666-666666666666/fail",
     { authorization: "Bearer user-jwt" }, { failureCode: "SECRET=do-not-send" }), invalid.res);
-  assert.equal(invalid.state.status, 200);
+  assert.equal(invalid.state.status, 400);
 });
