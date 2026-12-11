@@ -56,8 +56,7 @@ class FakeProviderAdapter(
 class ProviderRegistry(private val adapters: Map<String, ProviderAdapter>) {
     fun adapterFor(agent: AgentConfig): ProviderAdapter {
         return adapters[agent.kind]
-            ?: adapters["fake"]
-            ?: error("No provider adapter registered for kind=${agent.kind}")
+            ?: error("No provider adapter registered for kind=${agent.kind}. Live providers are not connected in this alpha.")
     }
 
     companion object {
