@@ -64,6 +64,13 @@ data class HostedVoiceSession(
     val endedAt: String? = null
 )
 
+data class HostedVoiceConsent(
+    val transcription: Boolean,
+    val translation: Boolean,
+    val synthesis: Boolean,
+    val voicePreservingDubbing: Boolean
+)
+
 class HostedApiException(val statusCode: Int, message: String) : Exception(message)
 
 class HostedApiClient(
@@ -265,6 +272,17 @@ class HostedApiClient(
             projectId = item.getString("project_id"),
             createdAt = item.optString("created_at"),
             endedAt = item.optString("ended_at").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+
+    suspend fun getVoiceConsent(sessionId: String): HostedVoiceConsent {
+        requireUuid(sessionId)
+        val item = request("GET", "/voice/sessions/$sessionId/consents/me").getJSONObject("consent")
+        return HostedVoiceConsent(
+            transcription = item.optBoolean("transcription", false),
+            translation = item.optBoolean("translation", false),
+            synthesis = item.optBoolean("synthesis", false),
+            voicePreservingDubbing = item.optBoolean("voice_preserving_dubbing", false)
         )
     }
 
