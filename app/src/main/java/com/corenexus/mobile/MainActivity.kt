@@ -336,7 +336,7 @@ private fun GatewayScreen() {
     var ownerToken by remember { mutableStateOf("") }
     var projectId by rememberSaveable { mutableStateOf("") }
     var purpose by rememberSaveable { mutableStateOf("Participate in this project room") }
-    var capability by rememberSaveable { mutableStateOf("general-assistant") }
+    var capability by rememberSaveable { mutableStateOf("") }
     var provider by rememberSaveable { mutableStateOf("") }
     var model by rememberSaveable { mutableStateOf("") }
     var grantId by rememberSaveable { mutableStateOf("") }
