@@ -1,0 +1,12 @@
+{
+  "name": "core-nexus-personal-agent-gateway-reference",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
