@@ -32,6 +32,8 @@ import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
@@ -321,6 +323,72 @@ private fun gatewayTokenKey(origin: String): String {
     val digest = bytes.joinToString("") { "%02x".format(it) }
     return "gateway_access_$digest"
 }
+
+private data class SavedGatewayConnection(
+    val gatewayId: String,
+    val origin: String,
+    val connectionId: String,
+    val displayName: String,
+    val grantId: String = "",
+    val capability: String = "",
+    val provider: String = "",
+    val model: String = ""
+)
+
+private fun loadGatewayConnections(context: Context): List<SavedGatewayConnection> {
+    val prefs = context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE)
+    val raw = prefs.getString("connections_v1", null)
+    if (!raw.isNullOrBlank()) {
+        return runCatching {
+            val array = JSONArray(raw)
+            List(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                SavedGatewayConnection(
+                    gatewayId = item.optString("gatewayId"),
+                    origin = item.optString("origin"),
+                    connectionId = item.optString("connectionId"),
+                    displayName = item.optString("displayName"),
+                    grantId = item.optString("grantId"),
+                    capability = item.optString("capability"),
+                    provider = item.optString("provider"),
+                    model = item.optString("model")
+                )
+            }.filter { it.gatewayId.isNotBlank() && it.origin.isNotBlank() && it.connectionId.isNotBlank() }
+        }.getOrElse { emptyList() }
+    }
+    val origin = prefs.getString("origin", null).orEmpty()
+    val connectionId = prefs.getString("connectionId", null).orEmpty()
+    if (origin.isBlank() || connectionId.isBlank()) return emptyList()
+    return listOf(SavedGatewayConnection(
+        gatewayId = prefs.getString("gatewayId", origin).orEmpty(),
+        origin = origin,
+        connectionId = connectionId,
+        displayName = prefs.getString("displayName", "Personal Agent").orEmpty()
+    ))
+}
+
+private fun saveGatewayConnections(context: Context, connections: List<SavedGatewayConnection>) {
+    val array = JSONArray()
+    connections.forEach { item ->
+        array.put(JSONObject()
+            .put("gatewayId", item.gatewayId)
+            .put("origin", item.origin)
+            .put("connectionId", item.connectionId)
+            .put("displayName", item.displayName)
+            .put("grantId", item.grantId)
+            .put("capability", item.capability)
+            .put("provider", item.provider)
+            .put("model", item.model))
+    }
+    context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE)
+        .edit().putString("connections_v1", array.toString()).apply()
+}
+
+private fun upsertGatewayConnection(
+    connections: List<SavedGatewayConnection>,
+    updated: SavedGatewayConnection
+): List<SavedGatewayConnection> =
+    (connections.filterNot { it.gatewayId == updated.gatewayId } + updated).takeLast(50)
 
 @Composable
 private fun GatewayScreen() {
