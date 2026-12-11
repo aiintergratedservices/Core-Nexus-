@@ -159,6 +159,21 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
       }
 
+      match = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/gateway-participants$/i);
+      if (match && uuid(match[1]) && method === "POST") {
+        if (!boundedText(body.gatewayId, 256) || !boundedText(body.displayName, 120)) {
+          return invalid(res, "A gateway ID and display name are required.");
+        }
+        const result = await supabase.rpc("register_core_nexus_gateway_participant", {
+          p_project_id: match[1],
+          p_gateway_id: body.gatewayId.trim(),
+          p_display_name: body.displayName.trim()
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "GATEWAY_PARTICIPANT_NOT_READY" });
+        return reply(res, 201, { participantId: result.data, registered: true });
+      }
+
       if (pathname === "/projects" && method === "GET") {
         const result = await supabase.from("projects")
           .select("id,name,description,created_at,archived_at")
@@ -206,11 +221,18 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/members$/i);
       if (match && uuid(match[1]) && method === "GET") {
         const result = await supabase.from("project_memberships")
-          .select("project_id,participant_id,role,created_at,revoked_at,participants(id,subject_type,display_name)")
+          .select("project_id,participant_id,role,created_at,revoked_at,participants(id,subject_type,display_name,external_subject)")
           .eq("project_id", match[1])
           .is("revoked_at", null);
         if (result.error) return databaseFailure(res, result.error);
-        return reply(res, 200, { members: result.data ?? [] });
+        const members = (result.data ?? []).map((item: any) => ({
+          ...item,
+          participants: item.participants ? {
+            ...item.participants,
+            external_subject: item.participants.subject_type === "human" ? null : item.participants.external_subject
+          } : null
+        }));
+        return reply(res, 200, { members });
       }
 
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/members\/([0-9a-f-]+)$/i);
