@@ -81,6 +81,10 @@ A successful complete response includes `invocationId`, `gatewayId`, provider/mo
 
 ## 8. Reference implementation status
 
-The initial Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, native agent-capability and optional provider/model grants, complete invocations, replay checks, rate limits, revocation, and a minimal in-memory audit trail. The Android app includes direct discovery, pairing, encrypted token storage, grant creation, invocation, and disconnect.
+The Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, native agent-capability and optional provider/model grants, complete invocations, replay checks, rate limits, revocation, and a bounded audit trail. The Android app includes direct discovery, pairing, Android Keystore-backed token storage, grant creation, invocation, and disconnect.
 
-It is an alpha development runtime, not a production multi-tenant service. State is in memory and resets on restart; streaming, durable storage, full Nexus backend integration, QR pairing, and production identity federation remain future work. See `gateway/README.md` and its automated conformance tests.
+The runtime supports two state modes:
+- **Memory mode (default):** connection, grant, replay, rate-limit, and audit state resets on restart.
+- **Encrypted single-process file mode:** set both `NEXUS_STATE_FILE` and a 32-byte hex `NEXUS_STATE_KEY`. State is encrypted with AES-256-GCM, written atomically, and protected with owner-only file permissions. If the key is wrong or the state cannot be decrypted, startup fails closed without resetting the file.
+
+This is still an alpha development runtime, not a production multi-tenant service. Encrypted file persistence is not a shared database, multi-node consistency layer, or backup strategy. Streaming, full Nexus backend integration, QR pairing, and production identity federation remain future work. See `gateway/README.md` and its automated conformance tests.
