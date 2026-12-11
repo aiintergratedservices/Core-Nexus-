@@ -16,7 +16,9 @@ const gateway = createGatewayServer({
   ownerToken: process.env.NEXUS_OWNER_TOKEN,
   pairingCode: process.env.NEXUS_PAIRING_CODE,
   requireHttps: process.env.NEXUS_REQUIRE_HTTPS !== "false",
-  trustedProxy: process.env.NEXUS_TRUST_PROXY === "true"
+  trustedProxy: process.env.NEXUS_TRUST_PROXY === "true",
+  stateFile: process.env.NEXUS_STATE_FILE || null,
+  stateKey: process.env.NEXUS_STATE_KEY || null
 });
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 8787);
