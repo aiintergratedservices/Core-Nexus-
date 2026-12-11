@@ -178,6 +178,112 @@ paths:
       responses:
         '200': {description: Delegation revoked}
         '404': {description: Active delegation not found}
+  /me:
+    get:
+      description: Bootstrap and return the authenticated owner's stable human participant identity.
+      responses:
+        '200': {description: Current human participant}
+        '401': {description: Authentication required}
+  /projects/{projectId}/agent-grants:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: Return only safe delegation scope metadata to project members. Private data references, provider allowlists, consent receipts, and owner IDs are excluded.
+      responses:
+        '200': {description: Agent contribution grants visible in this project}
+        '403': {description: Membership denied}
+  /projects/{projectId}/agent-tasks:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List project tasks visible to active project members. Task input is project-visible.
+      responses:
+        '200': {description: Shared project agent tasks}
+        '403': {description: Membership denied}
+    post:
+      description: Queue a task for an agent whose owner has an active contribution delegation for the exact purpose. The agent owner claims and executes it on their own device; gateway tokens never enter the hosted API.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requesterParticipantId, targetParticipantId, purpose, input]
+              properties:
+                requesterParticipantId: {type: string, format: uuid}
+                targetParticipantId: {type: string, format: uuid}
+                purpose: {type: string, minLength: 1, maxLength: 500}
+                input: {type: string, minLength: 1, maxLength: 4000}
+                expiresAt: {type: string, format: date-time, description: Must be within 24 hours}
+      responses:
+        '201': {description: Task queued}
+        '400': {description: Invalid task}
+        '403': {description: Target owner has not approved this exact purpose}
+  /agent-tasks/{taskId}/claim:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Claim a queued task as the owner of its target agent participant.
+      responses:
+        '200': {description: Task claimed}
+        '403': {description: Not the target agent owner or delegation inactive}
+        '409': {description: Task is no longer claimable}
+  /agent-tasks/{taskId}/complete:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Complete a claimed task. The database atomically appends an attributed agent message and marks the task completed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [output]
+              properties:
+                output: {type: string, minLength: 1, maxLength: 100000}
+      responses:
+        '200': {description: Task completed and attributed message appended}
+        '403': {description: Target owner or active delegation check failed}
+        '409': {description: Task is not active}
+  /agent-tasks/{taskId}/fail:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Mark a claimed task failed using a short machine-readable code only; raw exception text is not accepted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [failureCode]
+              properties:
+                failureCode: {type: string, pattern: '^[a-zA-Z0-9_]{1,64}$'}
+      responses:
+        '200': {description: Task marked failed}
+        '403': {description: Only the target owner may fail the task}
+  /agent-tasks/{taskId}/cancel:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Cancel a queued or claimed task as its requester, target agent owner, or project owner.
+      responses:
+        '200': {description: Task cancelled}
+        '403': {description: Caller is outside the cancellation scope}
+        '409': {description: Task can no longer be cancelled}
   /projects/{projectId}/voice-sessions:
     parameters:
       - $ref: '#/components/parameters/projectId'
