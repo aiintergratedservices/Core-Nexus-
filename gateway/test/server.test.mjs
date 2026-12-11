@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createGatewayServer } from "../src/server.mjs";
 
+const testWithTimeout = (name, fn) => test(name, { timeout: 15_000 }, fn);
+
 const OWNER = "owner-token-for-tests-only-0123456789";
 const PAIR = "pairing-code-for-tests";
 const baseGrant = (connectionId) => ({
@@ -54,7 +56,7 @@ async function fixture(t, options = {}) {
   return { request, paired, grant, calls, gateway };
 }
 
-test("discovery is public and exposes no credential material", async (t) => {
+testWithTimeout("discovery is public and exposes no credential material", async (t) => {
   const { request } = await fixture(t);
   const response = await request("/.well-known/personal-agent-gateway");
   assert.equal(response.status, 200);
@@ -66,7 +68,7 @@ test("discovery is public and exposes no credential material", async (t) => {
   assert.equal(JSON.stringify(doc).includes(PAIR), false);
 });
 
-test("owner overview is authenticated and exposes lifecycle metadata without credentials or prompt content", async (t) => {
+testWithTimeout("owner overview is authenticated and exposes lifecycle metadata without credentials or prompt content", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const denied = await request("/v1/owner/overview");
   assert.equal(denied.status, 401);
@@ -87,7 +89,7 @@ test("owner overview is authenticated and exposes lifecycle metadata without cre
   assert.equal(serialized.includes("raw prompt"), false);
 });
 
-test("provider invocation is not advertised or grantable unless the gateway declares provider support", async (t) => {
+testWithTimeout("provider invocation is not advertised or grantable unless the gateway declares provider support", async (t) => {
   const gateway = createGatewayServer({
     displayName: "Agent-only Gateway",
     agentCapabilities: ["general-assistant"],
@@ -124,7 +126,7 @@ test("provider invocation is not advertised or grantable unless the gateway decl
   assert.equal((await grant.json()).error.code, "INVALID_GRANT");
 });
 
-test("any provider-neutral agent adapter can receive an explicitly granted invocation", async (t) => {
+testWithTimeout("any provider-neutral agent adapter can receive an explicitly granted invocation", async (t) => {
   const { request, paired, grant, calls } = await fixture(t);
   const requestId = randomUUID();
   const response = await request("/v1/invocations", {
@@ -144,7 +146,7 @@ test("any provider-neutral agent adapter can receive an explicitly granted invoc
   assert.equal(calls[0].input, "Review this one selected brief.");
 });
 
-test("rejects replayed request identifiers", async (t) => {
+testWithTimeout("rejects replayed request identifiers", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const body = {
     requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId, projectId: "project-123",
@@ -157,7 +159,7 @@ test("rejects replayed request identifiers", async (t) => {
   assert.equal(second.status, 409);
 });
 
-test("denies cross-project use and provider/model expansion", async (t) => {
+testWithTimeout("denies cross-project use and provider/model expansion", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const base = {
     requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId, projectId: "another-project",
@@ -173,7 +175,7 @@ test("denies cross-project use and provider/model expansion", async (t) => {
   assert.equal(wrongProvider.status, 403);
 });
 
-test("owner revocation blocks the next invocation", async (t) => {
+testWithTimeout("owner revocation blocks the next invocation", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const revoked = await request(`/v1/grants/${grant.grantId}/revoke`, { method: "POST", token: OWNER });
   assert.equal(revoked.status, 200);
@@ -188,7 +190,7 @@ test("owner revocation blocks the next invocation", async (t) => {
   assert.equal(invocation.status, 403);
 });
 
-test("rejects re-pairing and unauthenticated invocation", async (t) => {
+testWithTimeout("rejects re-pairing and unauthenticated invocation", async (t) => {
   const { request } = await fixture(t);
   const pairing = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: "wrong-code" } });
   assert.equal(pairing.status, 409);
@@ -196,13 +198,13 @@ test("rejects re-pairing and unauthenticated invocation", async (t) => {
   assert.equal(invocation.status, 401);
 });
 
-test("pairing codes are one-time", async (t) => {
+testWithTimeout("pairing codes are one-time", async (t) => {
   const { request } = await fixture(t);
   const second = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
   assert.equal(second.status, 409);
 });
 
-test("rejects stale invocation timestamps", async (t) => {
+testWithTimeout("rejects stale invocation timestamps", async (t) => {
   const { request, paired, grant } = await fixture(t);
   const response = await request("/v1/invocations", {
     method: "POST", token: paired.accessToken,
@@ -216,7 +218,7 @@ test("rejects stale invocation timestamps", async (t) => {
   assert.equal(response.status, 400);
 });
 
-test("invocation deadlines return a bounded timeout response", async (t) => {
+testWithTimeout("invocation deadlines return a bounded timeout response", async (t) => {
   const { request, paired, grant } = await fixture(t, {
     invocationTimeoutMs: 1_000,
     agent: { invoke: () => new Promise(() => {}) }
@@ -233,7 +235,7 @@ test("invocation deadlines return a bounded timeout response", async (t) => {
   assert.equal((await response.json()).error.code, "INVOCATION_TIMEOUT");
 });
 
-test("gateway enforces a bounded number of concurrent invocations", async (t) => {
+testWithTimeout("gateway enforces a bounded number of concurrent invocations", async (t) => {
   let finishAgent;
   let markStarted;
   const started = new Promise((resolve) => { markStarted = resolve; });
@@ -255,7 +257,7 @@ test("gateway enforces a bounded number of concurrent invocations", async (t) =>
   assert.equal((await first).status, 200);
 });
 
-test("revocation suppresses the result of an invocation already in progress", async (t) => {
+testWithTimeout("revocation suppresses the result of an invocation already in progress", async (t) => {
   let finishAgent;
   let markStarted;
   const started = new Promise((resolve) => { markStarted = resolve; });
@@ -278,6 +280,7 @@ test("revocation suppresses the result of an invocation already in progress", as
   const pairedResponse = await call("/v1/pairing/exchange", { body: { pairingCode: PAIR } });
   const paired = await pairedResponse.json();
   const grantResponse = await call("/v1/grants", { token: OWNER, body: baseGrant(paired.connectionId) });
+  assert.equal(grantResponse.status, 201, "revocation test must create its provider-scoped grant");
   const grant = await grantResponse.json();
   const pending = call("/v1/invocations", {
     token: paired.accessToken,
@@ -296,7 +299,7 @@ test("revocation suppresses the result of an invocation already in progress", as
   assert.equal(JSON.stringify(await response.json()).includes("This answer must never be returned."), false);
 });
 
-test("rejects an invalid pairing code before a connection exists", async (t) => {
+testWithTimeout("rejects an invalid pairing code before a connection exists", async (t) => {
   const gateway = createGatewayServer({
     displayName: "Pairing Test Agent",
     agent: { invoke: async () => "unused" },
@@ -314,7 +317,7 @@ test("rejects an invalid pairing code before a connection exists", async (t) => 
   assert.equal(response.status, 401);
 });
 
-test("owner can revoke a paired connection", async (t) => {
+testWithTimeout("owner can revoke a paired connection", async (t) => {
   const { request, paired } = await fixture(t);
   const response = await request(`/v1/connections/${paired.connectionId}/revoke`, { method: "POST", token: OWNER });
   assert.equal(response.status, 200);
@@ -329,7 +332,7 @@ test("owner can revoke a paired connection", async (t) => {
   assert.equal(attempt.status, 401);
 });
 
-test("a personal agent can be invoked by capability without a provider brand or model", async (t) => {
+testWithTimeout("a personal agent can be invoked by capability without a provider brand or model", async (t) => {
   const { request, paired, calls } = await fixture(t);
   const grantResponse = await request("/v1/grants", {
     method: "POST", token: OWNER,
@@ -362,7 +365,7 @@ test("a personal agent can be invoked by capability without a provider brand or 
   assert.equal(calls[0].provider, null);
 });
 
-test("encrypted persistence survives restart without storing bearer or owner secrets in plaintext", async (t) => {
+testWithTimeout("encrypted persistence survives restart without storing bearer or owner secrets in plaintext", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "nexus-gateway-state-"));
   const stateFile = join(directory, "gateway-state.enc");
   const stateKey = "a".repeat(64);
@@ -434,7 +437,7 @@ test("encrypted persistence survives restart without storing bearer or owner sec
   assert.equal((await invocation.json()).output, "persisted agent: selected task context");
 });
 
-test("generic HTTP adapter maps an agent-native task without vendor assumptions", async (t) => {
+testWithTimeout("generic HTTP adapter maps an agent-native task without vendor assumptions", async (t) => {
   const previousEndpoint = process.env.NEXUS_AGENT_HTTP_ENDPOINT;
   const previousToken = process.env.NEXUS_AGENT_HTTP_TOKEN;
   t.after(() => {
@@ -468,7 +471,7 @@ test("generic HTTP adapter maps an agent-native task without vendor assumptions"
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
-test("generic HTTP adapter rejects insecure remote endpoints and URL credentials", async (t) => {
+testWithTimeout("generic HTTP adapter rejects insecure remote endpoints and URL credentials", async (t) => {
   const previousEndpoint = process.env.NEXUS_AGENT_HTTP_ENDPOINT;
   t.after(() => {
     if (previousEndpoint === undefined) delete process.env.NEXUS_AGENT_HTTP_ENDPOINT;
