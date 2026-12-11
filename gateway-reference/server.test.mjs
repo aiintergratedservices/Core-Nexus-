@@ -60,3 +60,23 @@ test("rejects replayed nonce", async t => {
   assert.equal((await post(f.url, body)).status, 409);
   assert.equal(f.getInvoked(), 1);
 });
+
+test("rejects a grant from a different project", async t => {
+  const f = await fixture(); t.after(() => f.server.close());
+  const body = payload(); body.project_id = "project-2";
+  assert.equal((await post(f.url, body)).status, 403);
+  assert.equal(f.getInvoked(), 0);
+});
+test("rejects an expired delegation grant", async t => {
+  const f = await fixture({ loadGrant: async () => ({ id: "expired", subject: "nexus-install-1", owner_subject: "owner-1", audience: "agent-gateway-1", project_id: "project-1", purposes: ["room.reply"], providers: ["openai"], models: ["gpt-test"], max_input_chars: 1000, expires_at: Date.now() - 1 }) });
+  t.after(() => f.server.close());
+  assert.equal((await post(f.url, payload())).status, 403);
+  assert.equal(f.getInvoked(), 0);
+});
+test("does not leak provider exception details", async t => {
+  const f = await fixture({ providerInvoker: async () => { throw new Error("SECRET_API_KEY=do-not-leak"); } });
+  t.after(() => f.server.close());
+  const response = await post(f.url, payload());
+  assert.equal(response.status, 500);
+  assert.equal(JSON.stringify(await response.json()).includes("do-not-leak"), false);
+});
