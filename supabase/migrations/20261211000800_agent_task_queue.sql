@@ -318,3 +318,35 @@ BEGIN
   END IF;
 END
 $publication$;
+
+-- Expose only safe delegation metadata to project members so requesters can see
+-- which represented agents have opted into a purpose. Private data references,
+-- consent receipts, provider allowlists, and owner IDs remain hidden.
+CREATE OR REPLACE FUNCTION public.list_core_nexus_project_agent_grants(p_project_id UUID)
+RETURNS TABLE (
+  delegation_id UUID,
+  subject_participant_id UUID,
+  purpose TEXT,
+  allowed_actions TEXT[],
+  expires_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT nexus_private.is_project_member(p_project_id) THEN
+    RAISE EXCEPTION 'Project membership is required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT d.id, d.subject_participant_id, d.purpose, d.allowed_actions, d.expires_at, d.revoked_at
+    FROM public.delegations d
+    WHERE d.project_id = p_project_id
+    ORDER BY d.created_at DESC;
+END
+$$;
+REVOKE ALL ON FUNCTION public.list_core_nexus_project_agent_grants(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_core_nexus_project_agent_grants(UUID) TO authenticated;
