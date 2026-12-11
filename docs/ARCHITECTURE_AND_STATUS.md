@@ -54,4 +54,4 @@ Run: `./gradlew testDebugUnitTest`
 - Additional adapters: xAI Grok, DeepSeek, Mistral, local Ollama, custom OpenAI-compatible base URLs.
 - Streaming responses.
 - Live voice and media transport.
-- Hosted Nexus broker integration, shared-room agent orchestration, durable gateway token/grant/audit storage, streaming, and production identity federation. The direct Android gateway client and standalone Node.js reference runtime are alpha implementations; the runtime currently uses in-memory grants/tokens.
+- Hosted Nexus broker integration, shared-room agent orchestration, durable gateway token/grant/audit storage, streaming, and production identity federation. The direct Android gateway client and standalone Node.js reference runtime are alpha implementations. The runtime supports optional AES-256-GCM encrypted single-process state-file persistence; memory mode remains the default. A hosted multi-user database/broker is still absent.
