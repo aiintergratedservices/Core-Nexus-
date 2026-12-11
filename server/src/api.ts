@@ -369,6 +369,63 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { delegation: result.data, revoked: true });
       }
 
+      match = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/agent-tasks$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.from("agent_tasks")
+          .select("id,project_id,requester_participant_id,target_participant_id,purpose,input,status,failure_code,result_message_id,expires_at,created_at,updated_at,claimed_at,completed_at,cancelled_at")
+          .eq("project_id", match[1])
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { tasks: result.data ?? [] });
+      }
+      if (match && uuid(match[1]) && method === "POST") {
+        const expiresAt = body.expiresAt === undefined
+          ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+          : String(body.expiresAt);
+        const expiry = Date.parse(expiresAt);
+        if (!uuid(body.requesterParticipantId) || !uuid(body.targetParticipantId) ||
+            !boundedText(body.purpose, 500) || !boundedText(body.input, 4000) ||
+            !Number.isFinite(expiry) || expiry <= Date.now() || expiry > Date.now() + 24 * 60 * 60 * 1000) {
+          return invalid(res, "A requester, target agent, exact approved purpose, task input up to 4,000 characters, and expiry within 24 hours are required.");
+        }
+        const result = await supabase.rpc("create_core_nexus_agent_task", {
+          p_project_id: match[1],
+          p_requester_participant_id: body.requesterParticipantId,
+          p_target_participant_id: body.targetParticipantId,
+          p_purpose: body.purpose.trim(),
+          p_input: body.input,
+          p_expires_at: new Date(expiry).toISOString()
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "TASK_NOT_CREATED" });
+        return reply(res, 201, { taskId: result.data, status: "queued" });
+      }
+
+      match = pathname.match(/^\\/agent-tasks\\/([0-9a-f-]+)\\/(claim|complete|fail|cancel)$/i);
+      if (match && uuid(match[1]) && method === "POST") {
+        const action = match[2].toLowerCase();
+        if (action === "complete" && !boundedText(body.output, 100000)) {
+          return invalid(res, "Agent output must contain 1 to 100,000 characters.");
+        }
+        if (action === "fail" && !boundedText(body.failureCode, 64)) {
+          return invalid(res, "A short failure code is required; do not submit private exception text.");
+        }
+        const rpcByAction: Record<string, { name: string; args: Record<string, unknown> }> = {
+          claim: { name: "claim_core_nexus_agent_task", args: { p_task_id: match[1] } },
+          complete: { name: "complete_core_nexus_agent_task", args: { p_task_id: match[1], p_output: body.output } },
+          fail: { name: "fail_core_nexus_agent_task", args: { p_task_id: match[1], p_failure_code: body.failureCode } },
+          cancel: { name: "cancel_core_nexus_agent_task", args: { p_task_id: match[1] } }
+        };
+        const actionResult = await supabase.rpc(rpcByAction[action].name, rpcByAction[action].args);
+        if (actionResult.error) return databaseFailure(res, actionResult.error);
+        if (actionResult.data === null || actionResult.data === undefined) {
+          return reply(res, 404, { error: { code: "NOT_FOUND", message: "The task could not be found." } });
+        }
+        if (action === "complete") return reply(res, 200, { taskId: match[1], completed: true, messageId: actionResult.data });
+        return reply(res, 200, { taskId: match[1], [action === "claim" ? "claimed" : action === "fail" ? "failed" : "cancelled"]: true });
+      }
+
       const voiceProjectMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/voice-sessions$/i);
       if (voiceProjectMatch && uuid(voiceProjectMatch[1]) && method === "GET") {
         const result = await supabase.from("voice_sessions")
