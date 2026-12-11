@@ -17,7 +17,7 @@ class OrchestratorTest {
     @Test
     fun panelKeepsAttributionAndEmitsRealPhases() = runTest {
         val phases = mutableListOf<ConvergencePhase>()
-        val orchestrator = Orchestrator(
+        val orchestrator = PanelOrchestrator(
             ProviderRegistry(mapOf("fake" to FakeProviderAdapter(latencyMs = 0)))
         ) { phases.add(it.phase) }
 
@@ -38,7 +38,7 @@ class OrchestratorTest {
     @Test
     fun critiqueRoundRunsWhenRequested() = runTest {
         val phases = mutableListOf<ConvergencePhase>()
-        val orchestrator = Orchestrator(
+        val orchestrator = PanelOrchestrator(
             ProviderRegistry(mapOf("fake" to FakeProviderAdapter(latencyMs = 0)))
         ) { phases.add(it.phase) }
 
@@ -50,11 +50,11 @@ class OrchestratorTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun blankQuestionIsRejected() = runTest {
-        Orchestrator(ProviderRegistry(mapOf("fake" to FakeProviderAdapter(0)))).runPanel("   ", listOf(alpha))
+        PanelOrchestrator(ProviderRegistry(mapOf("fake" to FakeProviderAdapter(0)))).runPanel("   ", listOf(alpha))
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun disabledOnlyRosterIsRejected() = runTest {
-        Orchestrator(ProviderRegistry(mapOf("fake" to FakeProviderAdapter(0)))).runPanel("hello", listOf(off))
+        PanelOrchestrator(ProviderRegistry(mapOf("fake" to FakeProviderAdapter(0)))).runPanel("hello", listOf(off))
     }
 }

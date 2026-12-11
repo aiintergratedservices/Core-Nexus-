@@ -7,18 +7,18 @@ import com.corenexus.mobile.data.LocalRoomStore
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergenceEvent
 import com.corenexus.mobile.model.RoomResult
-import com.corenexus.mobile.orchestration.Orchestrator
+import com.corenexus.mobile.orchestration.PanelOrchestrator
 
 /**
  * Process-scoped helpers used by the Compose shell.
- * Orchestration stays on-device and only talks to the fake provider in this alpha.
+ * The room panel uses the on-device fake provider. Live clients are separate.
  */
 class RoomRuntime(context: Context) {
     val messages = LocalRoomStore(context)
     val agents = AgentConfigStore(context)
     val convergence = ConvergenceLog()
 
-    fun orchestrator(): Orchestrator = Orchestrator { convergence.append(it) }
+    fun orchestrator(): PanelOrchestrator = PanelOrchestrator { convergence.append(it) }
 
     suspend fun runPanel(prompt: String, includeCritique: Boolean): RoomResult {
         val result = orchestrator().runPanel(prompt, agents.load(), includeCritique)
