@@ -369,6 +369,15 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { delegation: result.data, revoked: true });
       }
 
+      match = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/agent-grants$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.rpc("list_core_nexus_project_agent_grants", {
+          p_project_id: match[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { grants: result.data ?? [] });
+      }
+
       match = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/agent-tasks$/i);
       if (match && uuid(match[1]) && method === "GET") {
         const result = await supabase.from("agent_tasks")
