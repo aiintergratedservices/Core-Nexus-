@@ -74,6 +74,11 @@ paths:
       responses:
         '200': {description: Membership removed}
         '404': {description: Membership not found}
+  /invitations:
+    get:
+      description: List pending invitations addressed to the authenticated owner.
+      responses:
+        '200': {description: Pending invitations for the current owner}
   /projects/{projectId}/invitations:
     parameters:
       - $ref: '#/components/parameters/projectId'

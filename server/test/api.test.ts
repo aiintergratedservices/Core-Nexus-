@@ -114,6 +114,31 @@ test("RLS denials are returned as a sanitized forbidden response", async () => {
   assert.equal(JSON.stringify(state.body).includes("internal RLS details"), false);
 });
 
+test("invitees can list pending invitations through their authenticated scope", async () => {
+  const calls: string[] = [];
+  const query = {
+    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return this; },
+    is(column: string, value: null) { calls.push("is:" + column + ":" + value); return this; },
+    order(column: string) { calls.push("order:" + column); return this; },
+    limit(value: number) { calls.push("limit:" + value); return Promise.resolve({ data: [], error: null }); }
+  };
+  const fakeClient = {
+    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+    rpc: async () => ({ data: "22222222-2222-4222-8222-222222222222", error: null }),
+    from: (table: string) => { assert.equal(table, "project_invitations"); return { select: () => query }; }
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => fakeClient) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/invitations", { authorization: "Bearer user-jwt" }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { invitations: [] });
+  assert.ok(calls.includes("eq:invitee_auth_subject:11111111-1111-4111-8111-111111111111"));
+  assert.ok(calls.includes("is:accepted_at:null"));
+  assert.ok(calls.includes("is:revoked_at:null"));
+});
 test("API client forwards only the user's JWT and the public anon key", async () => {
   let received: any;
   const fakeClient = {

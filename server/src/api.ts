@@ -226,6 +226,18 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { removed: true, participantId: result.data.participant_id });
       }
 
+      if (pathname === "/invitations" && method === "GET") {
+        const result = await supabase.from("project_invitations")
+          .select("id,project_id,invitee_auth_subject,role,expires_at,accepted_at,revoked_at,created_at")
+          .eq("invitee_auth_subject", user.id)
+          .is("accepted_at", null)
+          .is("revoked_at", null)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { invitations: result.data ?? [] });
+      }
+
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/invitations$/i);
       if (match && uuid(match[1]) && method === "GET") {
         const result = await supabase.from("project_invitations")
