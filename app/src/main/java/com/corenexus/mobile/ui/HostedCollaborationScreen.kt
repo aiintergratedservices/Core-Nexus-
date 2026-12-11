@@ -118,6 +118,8 @@ fun HostedCollaborationScreen() {
     var voiceSynthesis by rememberSaveable { mutableStateOf(false) }
     var voiceDubbing by rememberSaveable { mutableStateOf(false) }
     var voiceConsentStatus by remember { mutableStateOf("") }
+    var voiceConsentLoaded by remember { mutableStateOf(false) }
+    var voiceConsentLoadAttempt by remember { mutableStateOf(0) }
     var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
     var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
@@ -197,6 +199,30 @@ fun HostedCollaborationScreen() {
         voiceTranslation = false
         voiceSynthesis = false
         voiceDubbing = false
+    }
+
+    LaunchedEffect(voiceSession?.id, currentParticipant?.id, api, voiceConsentLoadAttempt) {
+        val sessionId = voiceSession?.id
+        if (sessionId != null && currentParticipant != null && api != null) {
+            voiceConsentLoaded = false
+            try {
+                val savedConsent = api.getVoiceConsent(sessionId)
+                voiceTranscription = savedConsent.transcription
+                voiceTranslation = savedConsent.translation
+                voiceSynthesis = savedConsent.synthesis
+                voiceDubbing = savedConsent.voicePreservingDubbing
+                voiceConsentStatus = "Loaded your saved consent for this shared session."
+                voiceConsentLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                voiceConsentStatus = "Could not load your saved consent. Your choices remain locked until they can be retrieved."
+                error = e.message?.take(240) ?: "Could not load your saved voice consent."
+                voiceConsentLoaded = false
+            }
+        } else {
+            voiceConsentLoaded = false
+        }
     }
 
     LaunchedEffect(selectedProjectId, api, signedIn) {
