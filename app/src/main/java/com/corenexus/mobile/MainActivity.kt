@@ -505,6 +505,7 @@ private fun GatewayScreen() {
                 provider = ""
                 model = ""
                 discovery = null
+                ownerToken = ""
                 accessToken = null
             },
             modifier = Modifier.fillMaxWidth(),
