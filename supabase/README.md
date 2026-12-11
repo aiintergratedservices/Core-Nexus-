@@ -15,9 +15,9 @@ This migration adds PostgreSQL row-level security and owner-approved cross-owner
 
 ## Apply
 
-Use Supabase CLI migrations against a development project first. This repository does not contain project credentials, and this PR does not apply anything to a live Supabase project.
+Use Supabase CLI migrations against a development project first. The migration chain includes the base collaboration schema followed by the RLS/invitation layer. This repository does not contain project credentials, and this PR does not apply anything to a live Supabase project.
 
-1. Review the migration and test workflow.
+1. Review the ordered migrations and test workflow.
 2. Link a non-production Supabase project.
 3. Apply migrations with `supabase db push`.
 4. Verify policies with two test accounts and an isolated third account.

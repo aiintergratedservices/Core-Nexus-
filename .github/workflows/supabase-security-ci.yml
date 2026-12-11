@@ -55,7 +55,9 @@ jobs:
           SQL
       - name: Apply base schema and RLS migration
         run: |
-          psql -v ON_ERROR_STOP=1 -f server/db/schema.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211000100_core_nexus_multi_owner_rls.sql
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+          done
       - name: Run tenant isolation and delegation tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/rls_multi_owner.sql
