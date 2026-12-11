@@ -2,7 +2,13 @@ name: Core Nexus 6.0 Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "release/6.0.0-alpha", "feat/ai-identity-creator-marketplace" ]
+    branches: [ "main", "release/6.0.0-alpha", "feat/**" ]
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android-debug-apk.yml"
+  pull_request:
     paths:
       - "app/**"
       - "*.gradle.kts"
@@ -33,13 +39,12 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Unit tests
         run: gradle --no-daemon testDebugUnitTest
-        continue-on-error: true
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: core-nexus-6.0.0-alpha-debug
+          name: core-nexus-6.0.0-alpha.2-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
