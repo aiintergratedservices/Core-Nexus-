@@ -185,8 +185,8 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
             Text("Contributions converge here", color = Color.White.copy(alpha = .8f))
         }
     }
-    Panel("What you can do now", "Run a local multi-agent panel offline, then record Accept, Revise, or Reject. Themes persist. Voice switches are consent UI only.")
-    Panel("What is not live yet", "Remote rooms, gateway pairing, and microphone or camera transport are not connected.")
+    Panel("What you can do now", "Run a local multi-agent panel offline, record Accept, Revise, or Reject, and connect compatible personal-agent gateways. Owner-approved agents can contribute to a local room in parallel.")
+    Panel("What is not live yet", "Hosted shared rooms and cross-device sync, direct provider API adapters, and microphone or camera transport are not connected. Personal-agent gateway discovery, pairing, scoped grants, and direct invocation are available in the Gateway tab.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
     Button(onClick = { onOpen(Page.IDENTITY) }, modifier = Modifier.fillMaxWidth()) { Text("Design your AI identity") }
     OutlinedButton(onClick = { onOpen(Page.SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Theme and provider key") }
@@ -796,7 +796,7 @@ private fun IdentityScreen(identity: AgentIdentity, onIdentity: (AgentIdentity) 
 @Composable
 private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onOpen: (Page) -> Unit) = PageColumn(
     "Appearance and control",
-    "Choose a visual identity. A saved provider key stays on this device and is not used by the offline panel."
+    "Choose a visual identity. Provider keys saved here are encrypted on this device, but live provider adapters are not connected yet."
 ) {
     NexusTheme.entries.forEach { choice ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -808,5 +808,5 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onO
     OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
-    Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")
+    Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel and direct personal-agent gateway pairing/invocation are available. Hosted shared rooms, live provider APIs, and voice/video transport are not connected yet.")
 }
