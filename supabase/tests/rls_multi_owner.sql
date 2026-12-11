@@ -37,6 +37,21 @@ RETURNING id AS invite_id \gset
 SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
 SELECT public.ensure_core_nexus_owner() AS owner_b \gset
 SELECT public.accept_core_nexus_invitation(:'invite_id', 'Owner B', 'human', NULL) AS participant_b \gset
+SELECT public.register_core_nexus_gateway_participant(
+  :'shared_project', 'owner-b-gateway', 'Owner B Gateway'
+) AS gateway_participant_b \gset
+SELECT (count(*) = 1) AS gateway_b_membership_created
+FROM public.project_memberships
+WHERE project_id = :'shared_project' AND participant_id = :'gateway_participant_b'::uuid \gset
+\if :gateway_b_membership_created
+  \echo PASS: invited project member can register their own gateway
+\else
+  \echo FAIL: invited project member could not register their gateway
+  \quit 1
+\endif
+
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SELECT public.ensure_core_nexus_owner() AS owner_c \gset
 DO $gateway_owner$
 BEGIN
   BEGIN
@@ -44,12 +59,13 @@ BEGIN
       (SELECT id FROM public.projects WHERE name = 'Shared project'),
       'unauthorized-gateway', 'Unauthorized Gateway'
     );
-    RAISE EXCEPTION 'A non-owner registered a gateway in another owner project';
+    RAISE EXCEPTION 'A non-member registered a gateway in another owner project';
   EXCEPTION WHEN insufficient_privilege THEN
-    RAISE NOTICE 'PASS: non-owner cannot register a gateway participant';
+    RAISE NOTICE 'PASS: non-member cannot register a gateway participant';
   END;
 END
 $gateway_owner$;
+SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
 SELECT set_config('test.private_project', :'private_project', true);
 DO $$
 DECLARE
