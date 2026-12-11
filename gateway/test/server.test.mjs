@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createGatewayServer } from "../src/server.mjs";
 
@@ -257,4 +260,76 @@ test("a personal agent can be invoked by capability without a provider brand or 
   assert.equal(result.model, null);
   assert.equal(calls[0].capability, "research");
   assert.equal(calls[0].provider, null);
+});
+
+test("encrypted persistence survives restart without storing bearer or owner secrets in plaintext", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nexus-gateway-state-"));
+  const stateFile = join(directory, "gateway-state.enc");
+  const stateKey = "a".repeat(64);
+  let gateway = createGatewayServer({
+    displayName: "Persistent Test Agent",
+    agent: { invoke: async ({ input }) => `persisted agent: ${input}` },
+    supportedProviders: ["*"],
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    stateFile,
+    stateKey,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  const firstOrigin = `http://127.0.0.1:${gateway.server.address().port}`;
+  const firstRequest = (path, { method = "GET", token, body } = {}) => fetch(firstOrigin + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const pairedResponse = await firstRequest("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  const paired = await pairedResponse.json();
+  const grantResponse = await firstRequest("/v1/grants", { method: "POST", token: OWNER, body: baseGrant(paired.connectionId) });
+  const grant = await grantResponse.json();
+  const originalDiscovery = await firstRequest("/.well-known/personal-agent-gateway");
+  const originalGatewayId = (await originalDiscovery.json()).gatewayId;
+  await gateway.close();
+
+  const encryptedFile = readFileSync(stateFile, "utf8");
+  assert.equal(encryptedFile.includes(OWNER), false);
+  assert.equal(encryptedFile.includes(PAIR), false);
+  assert.equal(encryptedFile.includes(paired.accessToken), false);
+  assert.equal((statSync(stateFile).mode & 0o777), 0o600);
+
+  gateway = createGatewayServer({
+    displayName: "Persistent Test Agent",
+    agent: { invoke: async ({ input }) => `persisted agent: ${input}` },
+    supportedProviders: ["*"],
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    stateFile,
+    stateKey,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await gateway.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const secondOrigin = `http://127.0.0.1:${gateway.server.address().port}`;
+  const secondRequest = (path, { method = "GET", token, body } = {}) => fetch(secondOrigin + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const discovery = await secondRequest("/.well-known/personal-agent-gateway");
+  assert.equal((await discovery.json()).gatewayId, originalGatewayId);
+  const reusedPairing = await secondRequest("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  assert.equal(reusedPairing.status, 409);
+  const invocation = await secondRequest("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId,
+      projectId: "project-123", purpose: "Review the selected design brief",
+      provider: "custom-provider", model: "local-model", input: "selected task context"
+    }
+  });
+  assert.equal(invocation.status, 200);
+  assert.equal((await invocation.json()).output, "persisted agent: selected task context");
 });
