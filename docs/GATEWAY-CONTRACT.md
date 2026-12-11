@@ -34,7 +34,7 @@ A gateway advertises only capabilities it actually implements. Compatibility is 
 Each task invocation requires a separate owner-created grant. A grant binds:
 - paired connection / subject;
 - project ID and exact task purpose;
-- allowed provider and model identifiers;
+- one or more agent capabilities (for example `general-assistant`, `research`, or `coding`) and/or optional provider/model identifiers;
 - expiry and revocation state;
 - bounded input, output, and invocation counts;
 - audit correlation.
@@ -58,7 +58,7 @@ Owner API in the reference runtime:
 - `model`;
 - `input`: only owner-approved, task-scoped context.
 
-The gateway revalidates connection, grant, project, purpose, provider/model allowlists, expiry, revocation, rate limits, and request replay for every invocation. It enforces the grant's input/output bounds.
+The invocation may target a native agent capability without specifying a vendor, provider, or model. Provider/model routing is optional. The gateway revalidates connection, grant, project, purpose, capability/provider/model allowlists, expiry, revocation, rate limits, and request replay for every invocation. It enforces the grant's input/output bounds.
 
 A successful complete response includes `invocationId`, `gatewayId`, provider/model, `status`, output, and completion timestamp. Output is untrusted content; Nexus must not execute it as instructions or tools without a separate explicit authorization path.
 
@@ -81,6 +81,6 @@ A successful complete response includes `invocationId`, `gatewayId`, provider/mo
 
 ## 8. Reference implementation status
 
-The initial Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, scoped grants, complete invocations, replay checks, rate limits, revocation, and a minimal in-memory audit trail.
+The initial Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, native agent-capability and optional provider/model grants, complete invocations, replay checks, rate limits, revocation, and a minimal in-memory audit trail. The Android app includes direct discovery, pairing, encrypted token storage, grant creation, invocation, and disconnect.
 
 It is an alpha development runtime, not a production multi-tenant service. State is in memory and resets on restart; streaming, durable storage, full Nexus backend integration, QR pairing, and production identity federation remain future work. See `gateway/README.md` and its automated conformance tests.
