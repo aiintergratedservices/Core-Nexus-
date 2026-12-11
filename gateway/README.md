@@ -17,7 +17,7 @@ This reference server supplies those routes. A non-Node agent can implement the 
 
 - The agent remains the provider-credential custodian. Nexus never receives provider API keys.
 - Pairing requires an owner-held pairing code. The exchanged bearer token is random, expires, and is stored hashed in gateway memory.
-- Every invocation requires a separate owner-created grant bound to one paired Nexus connection, project, exact purpose, provider/model allowlists, expiry, and bounded input/output/invocation limits.
+- Every invocation requires a separate owner-created grant bound to one paired Nexus connection, project, exact purpose, agent-capability or provider/model allowlists, expiry, and bounded input/output/invocation limits.
 - Request timestamps must be within five minutes; request IDs are replay-protected.
 - Grant and connection revocation abort active work where the adapter honors AbortSignal and suppresses output if authorization was revoked while work was running.
 - Remote traffic requires HTTPS. The server permits loopback HTTP for local development. If deployed behind a TLS reverse proxy, set `NEXUS_TRUST_PROXY=true` only when the proxy strips and sets `X-Forwarded-Proto` itself.
@@ -27,7 +27,7 @@ This reference server supplies those routes. A non-Node agent can implement the 
 
 Requires Node.js 20 or newer. No third-party npm packages are required.
 
-1. Run the included credential-free smoke-test agent, or replace it with a narrow adapter for your own assistant. A custom adapter exports `async function invoke({ provider, model, input, purpose, projectId, signal })`. It should route to the existing agent runtime without exposing provider keys or broad private memory.
+1. Run the included credential-free smoke-test agent, or replace it with a narrow adapter for your own assistant. A custom adapter exports `async function invoke({ capability, provider, model, input, purpose, projectId, signal })`. It can run as a native agent capability without naming a model vendor, or optionally expose provider/model routes. It should route to the existing agent runtime without exposing provider keys or broad private memory.
 
 2. Configure long random owner and one-time pairing secrets. Do not commit them:
 
@@ -36,11 +36,12 @@ export NEXUS_OWNER_TOKEN="$(openssl rand -hex 32)"
 export NEXUS_PAIRING_CODE="$(openssl rand -hex 16)"
 export NEXUS_AGENT_ADAPTER="$PWD/gateway/examples/basic-agent.mjs"
 export NEXUS_GATEWAY_NAME="Example Personal Agent"
+export NEXUS_AGENT_CAPABILITIES="general-assistant,research,coding"
 export NEXUS_SUPPORTED_PROVIDERS="local-echo"
 node gateway/src/cli.mjs
 ```
 
-The included example accepts provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing; restart with a newly generated code to pair another installation.
+The included example accepts native capability `general-assistant` without a provider/model name, plus optional provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing; restart with a newly generated code to pair another installation.
 
 The launcher binds to `127.0.0.1:8787` by default. For remote access, expose it only through a properly configured HTTPS reverse proxy or private network. Do not expose the development pairing code or owner token in logs, URLs, source control, or client-side code.
 
@@ -66,8 +67,7 @@ curl -sS -X POST https://YOUR-GATEWAY/v1/grants \
     "connectionId":"CONNECTION_ID_FROM_PAIRING",
     "projectId":"PROJECT_ID",
     "purpose":"Review the selected design brief",
-    "allowedProviders":["local-echo"],
-    "allowedModels":["echo-v1"],
+    "allowedCapabilities":["general-assistant"],
     "expiresAt":"2027-01-01T00:00:00Z",
     "maxInputChars":4000,
     "maxOutputChars":12000,
@@ -87,8 +87,7 @@ curl -sS -X POST https://YOUR-GATEWAY/v1/invocations \
     "grantId":"GRANT_ID",
     "projectId":"PROJECT_ID",
     "purpose":"Review the selected design brief",
-    "provider":"local-echo",
-    "model":"echo-v1",
+    "capability":"general-assistant",
     "input":"Only the owner-approved project context goes here."
   }'
 ```
@@ -105,7 +104,7 @@ curl -X POST https://YOUR-GATEWAY/v1/connections/CONNECTION_ID/revoke -H "Author
 This reference runtime is a working protocol/dev server, **not a production-ready public service yet**:
 - Pairing tokens, grants, replay records, rate counters, and audit events are in memory. Restarting the process invalidates them. A durable encrypted store and migrations are required for production.
 - The initial runtime supports complete text responses, not streaming, tool delegation, media, or remote task cancellation.
-- The Nexus Android app and a hosted Nexus collaboration backend are not yet wired to this runtime. The contract and conformance tests are the integration boundary.
+- The Android app can discover, pair, create a grant, and invoke a gateway directly. Hosted Nexus broker integration and automatic agent participation in shared multi-user rooms are still pending.
 - Pairing uses a configured owner code; production needs short-lived, one-time QR pairing, owner identity proof, and key rotation UX.
 - Deploy behind TLS, use a private network or allowlisted ingress, rotate secrets, and perform an independent security review before public multi-tenant use.
 
@@ -116,4 +115,4 @@ cd gateway
 npm test
 ```
 
-The tests cover public discovery, generic provider-neutral invocation, explicit pairing, project and provider/model scope denial, replay rejection, and owner revocation. CI runs them on Node.js 22.
+The tests cover public discovery, native agent-capability invocation without a provider brand, provider/model routing, explicit pairing, project and provider/model scope denial, replay rejection, stale timestamps, and owner revocation. CI runs them on Node.js 22.
