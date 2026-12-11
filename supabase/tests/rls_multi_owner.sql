@@ -50,6 +50,23 @@ WHERE project_id = :'shared_project' AND participant_id = :'gateway_participant_
   \quit 1
 \endif
 
+INSERT INTO public.delegations(
+  project_id, owner_id, subject_participant_id, purpose, allowed_actions,
+  data_references, expires_at, consent_receipt
+)
+VALUES (
+  :'shared_project', :'owner_b', :'gateway_participant_b', 'Use local gateway for project contributions',
+  ARRAY['contribute'], ARRAY['selected-project-context'],
+  now() + interval '1 day', jsonb_build_object('approvedBy', 'owner-b')
+)
+RETURNING id AS gateway_delegation_b \gset
+
+INSERT INTO public.messages(project_id, participant_id, kind, content, provenance)
+VALUES (
+  :'shared_project', :'gateway_participant_b', 'agent', 'Gateway response from owner B personal agent',
+  jsonb_build_object('source', 'personal-agent-gateway')
+);
+
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
 SELECT public.ensure_core_nexus_owner() AS owner_c \gset
 DO $gateway_owner$
