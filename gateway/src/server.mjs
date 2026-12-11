@@ -63,6 +63,7 @@ export function createGatewayServer({
   const grants = new Map();
   const usedRequests = new Map();
   const rateWindows = new Map();
+  const activeInvocations = new Map();
   const audit = [];
   const addAudit = (event) => {
     audit.push({ at: new Date(now()).toISOString(), ...event });
@@ -153,8 +154,20 @@ export function createGatewayServer({
         const grant = grants.get(revokeMatch[1]);
         if (!grant) return fail(res, 404, "GRANT_NOT_FOUND", "Grant not found.");
         grant.revokedAt = now();
+        for (const [id, active] of activeInvocations) if (active.grantId === grant.grantId) active.controller.abort();
         addAudit({ event: "grant.revoked", grantId: grant.grantId, projectId: grant.projectId });
         return json(res, 200, { grantId: grant.grantId, revoked: true });
+      }
+
+      const connectionRevokeMatch = url.pathname.match(/^\\/v1\\/connections\\/([0-9a-f-]+)\\/revoke$/i);
+      if (req.method === "POST" && connectionRevokeMatch) {
+        if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
+        const connection = [...connections.values()].find((item) => item.connectionId === connectionRevokeMatch[1]);
+        if (!connection) return fail(res, 404, "CONNECTION_NOT_FOUND", "Connection not found.");
+        connection.revokedAt = now();
+        for (const active of activeInvocations.values()) if (active.connectionId === connection.connectionId) active.controller.abort();
+        addAudit({ event: "connection.revoked", connectionId: connection.connectionId });
+        return json(res, 200, { connectionId: connection.connectionId, revoked: true });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/invocations") {
@@ -162,6 +175,8 @@ export function createGatewayServer({
         if (!connection) return fail(res, 401, "CONNECTION_AUTH_REQUIRED", "Pair this agent with owner approval before invoking it.");
         if (!rateAllowed(connection.connectionId)) return fail(res, 429, "RATE_LIMITED", "Gateway request limit reached.");
         const body = await readJson(req, maxBodyBytes);
+        const sentAt = Date.parse(body.sentAt);
+        if (!Number.isFinite(sentAt) || Math.abs(now() - sentAt) > 5 * 60 * 1000) return fail(res, 400, "STALE_REQUEST", "Request timestamp is missing or outside the allowed window.");
         if (!validText(body.requestId, 128) || !validText(body.grantId, 64) || !validText(body.projectId, 128) ||
             !validText(body.provider, 100) || !validText(body.model, 100) || !validText(body.purpose, 500) ||
             typeof body.input !== "string" || body.input.length === 0) {
@@ -180,6 +195,7 @@ export function createGatewayServer({
 
         const invocationId = randomUUID();
         const controller = new AbortController();
+        activeInvocations.set(invocationId, { grantId: grant.grantId, connectionId: connection.connectionId, controller });
         req.on("aborted", () => controller.abort());
         addAudit({ event: "invocation.started", invocationId, grantId: grant.grantId, projectId: grant.projectId, provider: body.provider, model: body.model });
         try {
@@ -187,13 +203,17 @@ export function createGatewayServer({
             invocationId, provider: body.provider, model: body.model, input: body.input,
             purpose: grant.purpose, projectId: grant.projectId, signal: controller.signal
           });
+          if (grant.revokedAt || grant.expiresAt <= now() || connection.revokedAt || connection.expiresAt <= now()) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked before the invocation completed.");
           if (typeof result !== "string" || result.length === 0) return fail(res, 502, "AGENT_EMPTY_RESPONSE", "Agent returned no text response.");
           if (result.length > grant.maxOutputChars) return fail(res, 502, "OUTPUT_LIMIT", "Agent response exceeded the approved output limit.");
           addAudit({ event: "invocation.completed", invocationId, grantId: grant.grantId, projectId: grant.projectId, outputChars: result.length });
           return json(res, 200, { invocationId, gatewayId, provider: body.provider, model: body.model, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
         } catch {
+          if (grant.revokedAt || connection.revokedAt) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked during the invocation.");
           addAudit({ event: "invocation.failed", invocationId, grantId: grant.grantId, projectId: grant.projectId });
           return fail(res, 502, "AGENT_INVOCATION_FAILED", "The personal agent could not complete this request.");
+        } finally {
+          activeInvocations.delete(invocationId);
         }
       }
       return fail(res, 404, "NOT_FOUND", "Endpoint not found.");
