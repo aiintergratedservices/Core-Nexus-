@@ -119,7 +119,7 @@ class GatewayRosterInvoker(context: Context) {
     private val vault = SecretVault(context)
 
     suspend fun invokeAll(input: String, projectId: String, purpose: String): List<GatewayContribution> {
-        require(input.isNotBlank()) { "Task input is required." }
+        require(input.isNotBlank() && input.length <= 4_000) { "Task input must be between 1 and 4,000 characters." }
         require(projectId.isNotBlank() && purpose.isNotBlank()) { "Project and approved task purpose are required." }
         val authorized = store.load().filter { it.grantId.isNotBlank() }
         if (authorized.isEmpty()) return emptyList()
