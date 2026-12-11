@@ -159,17 +159,19 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
       }
 
-      if (pathname === "/me" && method === "GET") {
-        const participant = await supabase.rpc("ensure_core_nexus_participant");
-        if (participant.error || !uuid(participant.data)) {
-          return databaseFailure(res, participant.error ?? { code: "PARTICIPANT_NOT_READY" });
+      const gatewayMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/gateway-participants$/i);
+      if (gatewayMatch && uuid(gatewayMatch[1]) && method === "POST") {
+        if (!boundedText(body.gatewayId, 256) || !boundedText(body.displayName, 120)) {
+          return invalid(res, "A gateway ID and display name are required.");
         }
-        const result = await supabase.from("participants")
-          .select("id,subject_type,display_name,created_at")
-          .eq("id", participant.data)
-          .single();
+        const result = await supabase.rpc("register_core_nexus_gateway_participant", {
+          p_project_id: gatewayMatch[1],
+          p_gateway_id: body.gatewayId.trim(),
+          p_display_name: body.displayName.trim()
+        });
         if (result.error) return databaseFailure(res, result.error);
-        return reply(res, 200, { ownerId, participant: result.data });
+        if (!uuid(result.data)) return databaseFailure(res, { code: "GATEWAY_PARTICIPANT_NOT_READY" });
+        return reply(res, 201, { participantId: result.data, registered: true });
       }
 
       if (pathname === "/projects" && method === "GET") {
@@ -219,11 +221,18 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/members$/i);
       if (match && uuid(match[1]) && method === "GET") {
         const result = await supabase.from("project_memberships")
-          .select("project_id,participant_id,role,created_at,revoked_at,participants(id,subject_type,display_name)")
+          .select("project_id,participant_id,role,created_at,revoked_at,participants(id,subject_type,display_name,external_subject)")
           .eq("project_id", match[1])
           .is("revoked_at", null);
         if (result.error) return databaseFailure(res, result.error);
-        return reply(res, 200, { members: result.data ?? [] });
+        const members = (result.data ?? []).map((item: any) => ({
+          ...item,
+          participants: item.participants ? {
+            ...item.participants,
+            external_subject: item.participants.subject_type === "human" ? null : item.participants.external_subject
+          } : null
+        }));
+        return reply(res, 200, { members });
       }
 
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/members\/([0-9a-f-]+)$/i);
@@ -333,15 +342,15 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
 
       match = pathname.match(/^\/delegations\/([0-9a-f-]+)\/revoke$/i);
       if (match && uuid(match[1]) && method === "POST") {
-        const result = await supabase.rpc("revoke_core_nexus_delegation", {
-          p_delegation_id: match[1]
-        });
+        const result = await supabase.from("delegations")
+          .update({ revoked_at: new Date().toISOString() })
+          .eq("id", match[1])
+          .is("revoked_at", null)
+          .select("id,revoked_at")
+          .maybeSingle();
         if (result.error) return databaseFailure(res, result.error);
-        if (!uuid(result.data)) return reply(res, 404, { error: { code: "DELEGATION_NOT_FOUND", message: "No active delegation was found." } });
-        return reply(res, 200, {
-          delegation: { id: result.data, revoked_at: new Date().toISOString() },
-          revoked: true
-        });
+        if (!result.data) return reply(res, 404, { error: { code: "DELEGATION_NOT_FOUND", message: "No active delegation was found." } });
+        return reply(res, 200, { delegation: result.data, revoked: true });
       }
 
       if (pathname === "/voice/sessions" && method === "POST") {

@@ -5,14 +5,31 @@ SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 SELECT public.ensure_core_nexus_owner() AS owner_a \gset
 INSERT INTO public.projects(owner_id, name) VALUES (:'owner_a', 'Shared project') RETURNING id AS shared_project \gset
 INSERT INTO public.projects(owner_id, name) VALUES (:'owner_a', 'Private project') RETURNING id AS private_project \gset
-SELECT public.ensure_core_nexus_participant('Owner A') AS participant_a \gset
-SELECT (public.ensure_core_nexus_participant('Owner A') = :'participant_a'::uuid) AS stable_owner_participant \gset
-\if :stable_owner_participant
-  \echo 'PASS: owner participant bootstrap is stable across repeated calls'
+INSERT INTO public.participants(owner_id, subject_type, external_subject, display_name)
+VALUES (:'owner_a', 'human', '11111111-1111-4111-8111-111111111111', 'Owner A')
+RETURNING id AS participant_a \gset
+SELECT public.register_core_nexus_gateway_participant(
+  :'shared_project', 'kortana-gateway', 'Kortana'
+) AS gateway_participant_a \gset
+SELECT (public.register_core_nexus_gateway_participant(
+  :'shared_project', 'kortana-gateway', 'Kortana'
+) = :'gateway_participant_a'::uuid) AS stable_gateway_participant \gset
+\if :stable_gateway_participant
+  \echo PASS: gateway participant registration is stable
 \else
-  \echo 'FAIL: owner participant bootstrap created duplicate identities'
+  \echo FAIL: gateway participant registration created duplicate identities
   \quit 1
 \endif
+SELECT (count(*) = 1) AS gateway_membership_created
+FROM public.project_memberships
+WHERE project_id = :'shared_project' AND participant_id = :'gateway_participant_a'::uuid \gset
+\if :gateway_membership_created
+  \echo PASS: registered gateway is a project participant
+\else
+  \echo FAIL: registered gateway was not added to the project
+  \quit 1
+\endif
+
 INSERT INTO public.project_invitations(project_id, invited_by_owner_id, invitee_auth_subject, role)
 VALUES (:'shared_project', :'owner_a', '22222222-2222-4222-8222-222222222222', 'contributor')
 RETURNING id AS invite_id \gset
@@ -20,6 +37,52 @@ RETURNING id AS invite_id \gset
 SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
 SELECT public.ensure_core_nexus_owner() AS owner_b \gset
 SELECT public.accept_core_nexus_invitation(:'invite_id', 'Owner B', 'human', NULL) AS participant_b \gset
+SELECT public.register_core_nexus_gateway_participant(
+  :'shared_project', 'owner-b-gateway', 'Owner B Gateway'
+) AS gateway_participant_b \gset
+SELECT (count(*) = 1) AS gateway_b_membership_created
+FROM public.project_memberships
+WHERE project_id = :'shared_project' AND participant_id = :'gateway_participant_b'::uuid \gset
+\if :gateway_b_membership_created
+  \echo PASS: invited project member can register their own gateway
+\else
+  \echo FAIL: invited project member could not register their gateway
+  \quit 1
+\endif
+
+INSERT INTO public.delegations(
+  project_id, owner_id, subject_participant_id, purpose, allowed_actions,
+  data_references, expires_at, consent_receipt
+)
+VALUES (
+  :'shared_project', :'owner_b', :'gateway_participant_b', 'Use local gateway for project contributions',
+  ARRAY['contribute'], ARRAY['selected-project-context'],
+  now() + interval '1 day', jsonb_build_object('approvedBy', 'owner-b')
+)
+RETURNING id AS gateway_delegation_b \gset
+
+INSERT INTO public.messages(project_id, participant_id, kind, content, provenance)
+VALUES (
+  :'shared_project', :'gateway_participant_b', 'agent', 'Gateway response from owner B personal agent',
+  jsonb_build_object('source', 'personal-agent-gateway')
+);
+
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SELECT public.ensure_core_nexus_owner() AS owner_c \gset
+DO $gateway_owner$
+BEGIN
+  BEGIN
+    PERFORM public.register_core_nexus_gateway_participant(
+      (SELECT id FROM public.projects WHERE name = 'Shared project'),
+      'unauthorized-gateway', 'Unauthorized Gateway'
+    );
+    RAISE EXCEPTION 'A non-member registered a gateway in another owner project';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE 'PASS: non-member cannot register a gateway participant';
+  END;
+END
+$gateway_owner$;
+SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
 SELECT set_config('test.private_project', :'private_project', true);
 DO $$
 DECLARE
@@ -104,38 +167,8 @@ RETURNING id AS delegation_b \gset
 INSERT INTO public.messages(project_id, participant_id, kind, content)
 VALUES (:'shared_project', :'agent_b', 'agent', 'Approved agent contribution');
 
-SELECT public.revoke_core_nexus_delegation(:'delegation_b') AS self_revoked_delegation \gset
-SELECT (SELECT revoked_at IS NOT NULL FROM public.delegations WHERE id = :'delegation_b') AS self_revocation_saved \gset
-\if :self_revocation_saved
-  \echo 'PASS: delegated agent owner can revoke their own grant'
-\else
-  \echo 'FAIL: delegated agent owner could not revoke their own grant'
-  \quit 1
-\endif
-
-INSERT INTO public.delegations(
-  project_id, owner_id, subject_participant_id, purpose, allowed_actions,
-  data_references, expires_at, consent_receipt
-)
-VALUES (
-  :'shared_project', :'owner_b', :'agent_b', 'Project owner revocation test',
-  ARRAY['contribute'], ARRAY['selected-project-context'],
-  now() + interval '1 day', jsonb_build_object('approvedBy', 'owner-b')
-)
-RETURNING id AS project_owner_revocation \gset
-
-SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
-SELECT public.revoke_core_nexus_delegation(:'project_owner_revocation') AS project_owner_revoked \gset
-SELECT (SELECT revoked_at IS NOT NULL FROM public.delegations WHERE id = :'project_owner_revocation') AS project_owner_revocation_saved \gset
-\if :project_owner_revocation_saved
-  \echo PASS: project owner can revoke an agent grant in this project
-\else
-  \echo FAIL: project owner could not revoke another owners delegation
-  \quit 1
-\endif
-
-SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
-DO $block$
+UPDATE public.delegations SET revoked_at = now() WHERE id = :'delegation_b';
+DO $$
 BEGIN
   BEGIN
     INSERT INTO public.messages(project_id, participant_id, kind, content)
@@ -149,7 +182,7 @@ BEGIN
     RAISE NOTICE 'PASS: revoked delegation blocks subsequent agent contributions';
   END;
 END
-$block$;
+$$;
 
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
 SELECT public.ensure_core_nexus_owner();

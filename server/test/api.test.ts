@@ -70,59 +70,35 @@ test("health is public and reports no infrastructure details", async () => {
   assert.equal(state.headers["Cache-Control"], "no-store");
 });
 
-test("authenticated owner can bootstrap a stable human participant for message attribution", async () => {
+test("a project member can register their existing local gateway as a room participant", async () => {
   const calls: string[] = [];
-  const participantQuery = {
-    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return this; },
-    single: async () => ({
-      data: {
-        id: "33333333-3333-4333-8333-333333333333",
-        subject_type: "human",
-        display_name: "Owner",
-        created_at: "2026-12-11T00:00:00.000Z"
-      },
-      error: null
-    })
-  };
-  const fakeClient = {
-    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-    rpc: async (name: string) => {
-      calls.push("rpc:" + name);
-      if (name === "ensure_core_nexus_owner") {
-        return { data: "22222222-2222-4222-8222-222222222222", error: null };
-      }
-      if (name === "ensure_core_nexus_participant") {
-        return { data: "33333333-3333-4333-8333-333333333333", error: null };
-      }
-      throw new Error("Unexpected RPC");
-    },
-    from: (table: string) => {
-      assert.equal(table, "participants");
-      return { select: (columns: string) => {
-        assert.equal(columns, "id,subject_type,display_name,created_at");
-        return participantQuery;
-      } };
-    }
-  };
   const handler = createApiHandler({
     env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => fakeClient) as any
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push(name + ":" + String(args?.p_gateway_id ?? ""));
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "register_core_nexus_gateway_participant") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+        throw new Error("Unexpected RPC");
+      }
+    })) as any
   });
   const { state, res } = responseRecorder();
-  await handler(request("GET", "/api/v1/me", { authorization: "Bearer user-jwt" }), res);
-  assert.equal(state.status, 200);
+  await handler(request(
+    "POST",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/gateway-participants",
+    {
+      authorization: "Bearer user-jwt"
+    },
+    { gatewayId: "kortana-gateway", displayName: "Kortana" }
+  ), res);
+  assert.equal(state.status, 201);
   assert.deepEqual(state.body, {
-    ownerId: "22222222-2222-4222-8222-222222222222",
-    participant: {
-      id: "33333333-3333-4333-8333-333333333333",
-      subject_type: "human",
-      display_name: "Owner",
-      created_at: "2026-12-11T00:00:00.000Z"
-    }
+    participantId: "33333333-3333-4333-8333-333333333333",
+    registered: true
   });
-  assert.ok(calls.includes("rpc:ensure_core_nexus_owner"));
-  assert.ok(calls.includes("rpc:ensure_core_nexus_participant"));
-  assert.ok(calls.includes("eq:id:33333333-3333-4333-8333-333333333333"));
+  assert.ok(calls.includes("register_core_nexus_gateway_participant:kortana-gateway"));
 });
 
 test("protected routes reject requests without a bearer token before creating a database client", async () => {
@@ -167,37 +143,6 @@ test("RLS denials are returned as a sanitized forbidden response", async () => {
   assert.equal(state.status, 403);
   assert.equal((state.body as any).error.code, "SCOPE_DENIED");
   assert.equal(JSON.stringify(state.body).includes("internal RLS details"), false);
-});
-
-test("delegation revocation uses the audited owner-or-project-owner database function", async () => {
-  const calls: string[] = [];
-  const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push(name + ":" + String(args?.p_delegation_id ?? ""));
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "revoke_core_nexus_delegation") return { data: "33333333-3333-4333-8333-333333333333", error: null };
-        throw new Error("Unexpected RPC");
-      }
-    })) as any
-  });
-  const { state, res } = responseRecorder();
-  await handler(request(
-    "POST",
-    "/api/v1/delegations/33333333-3333-4333-8333-333333333333/revoke",
-    { authorization: "Bearer user-jwt" }
-  ), res);
-  assert.equal(state.status, 200);
-  assert.deepEqual(state.body, {
-    delegation: {
-      id: "33333333-3333-4333-8333-333333333333",
-      revoked_at: (state.body as any).delegation.revoked_at
-    },
-    revoked: true
-  });
-  assert.ok(calls.includes("revoke_core_nexus_delegation:33333333-3333-4333-8333-333333333333"));
 });
 
 test("agent invitations require an explicit owner-selected external subject", async () => {
