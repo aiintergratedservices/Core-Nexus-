@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.HostedApiClient
+import com.corenexus.mobile.data.GatewayConnectionStore
+import com.corenexus.mobile.data.GatewayRosterInvoker
+import com.corenexus.mobile.data.SavedGatewayConnection
 import com.corenexus.mobile.data.HostedAuthRepository
 import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedMessage
@@ -97,6 +100,9 @@ fun HostedCollaborationScreen() {
     val roomMessages = remember { mutableStateListOf<HostedMessage>() }
     val roomMembers = remember { mutableStateListOf<HostedMember>() }
     val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
+    val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
+    var agentTaskInput by rememberSaveable { mutableStateOf("") }
+    var gatewayRoundStatus by remember { mutableStateOf("") }
     var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
     var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
@@ -109,6 +115,8 @@ fun HostedCollaborationScreen() {
         busy = true
         try {
             currentParticipant = client.currentParticipant()
+            localGateways.clear()
+            localGateways.addAll(GatewayConnectionStore(context).load())
             projects.clear()
             projects.addAll(client.listProjects())
             invitations.clear()
@@ -137,12 +145,15 @@ fun HostedCollaborationScreen() {
             return
         }
         try {
+            val nextMessages = client.listMessages(projectId)
+            val nextMembers = client.listMembers(projectId)
+            val nextDelegations = client.listDelegations(projectId)
             roomMessages.clear()
-            roomMessages.addAll(client.listMessages(projectId))
+            roomMessages.addAll(nextMessages)
             roomMembers.clear()
-            roomMembers.addAll(client.listMembers(projectId))
+            roomMembers.addAll(nextMembers)
             roomDelegations.clear()
-            roomDelegations.addAll(client.listDelegations(projectId))
+            roomDelegations.addAll(nextDelegations)
             error = null
         } catch (e: Exception) {
             error = e.message?.take(240) ?: "Could not load the hosted room."
@@ -395,6 +406,142 @@ fun HostedCollaborationScreen() {
                                 minLines = 2,
                                 enabled = !busy
                             )
+                            HorizontalDivider()
+                            Text("Your connected personal gateways", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Attach a gateway you already authorized. Core Nexus sends only this task prompt; provider credentials stay inside that gateway. The response is posted as an attributed agent contribution.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (localGateways.isEmpty()) {
+                                Text("No saved personal gateways yet. Connect one in the Personal Agent Gateway screen first.")
+                            } else {
+                                localGateways.forEach { connection ->
+                                    val scopeMatches = connection.grantId.isNotBlank() &&
+                                        connection.projectId == selectedProjectId && connection.purpose.isNotBlank()
+                                    val registered = roomMembers.firstOrNull {
+                                        it.subjectType == "gateway" && it.externalSubject == connection.gatewayId
+                                    }
+                                    val activeGrant = registered?.let { member ->
+                                        roomDelegations.firstOrNull {
+                                            it.participantId == member.participantId &&
+                                                it.purpose == connection.purpose &&
+                                                "contribute" in it.allowedActions &&
+                                                it.revokedAt == null
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(connection.displayName, style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            if (scopeMatches) "Approved gateway task: ${connection.purpose}"
+                                            else "Set an owner-approved gateway grant for this exact project ID and task purpose in Personal Agent Gateway.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (scopeMatches && activeGrant == null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true; error = null
+                                                        try {
+                                                            val participantId = api.registerGatewayParticipant(
+                                                                selectedProjectId,
+                                                                connection.gatewayId,
+                                                                connection.displayName
+                                                            )
+                                                            api.createDelegation(
+                                                                selectedProjectId,
+                                                                participantId,
+                                                                connection.purpose,
+                                                                listOf("contribute"),
+                                                                listOf("selected-project-context"),
+                                                                Instant.now().plus(7, ChronoUnit.DAYS).toString()
+                                                            )
+                                                            refreshRoom()
+                                                            status = "${connection.displayName} is attached and approved for seven-day contributions."
+                                                        } catch (e: Exception) {
+                                                            error = e.message?.take(240) ?: "Could not attach this personal gateway."
+                                                        } finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Attach and approve 7-day contributions") }
+                                        } else if (activeGrant != null) {
+                                            Text("Attached and authorized until ${activeGrant.expiresAt}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                            val readyGateways = localGateways.filter { connection ->
+                                connection.grantId.isNotBlank() &&
+                                    connection.projectId == selectedProjectId &&
+                                    connection.purpose.isNotBlank() &&
+                                    roomMembers.any { member ->
+                                        member.subjectType == "gateway" && member.externalSubject == connection.gatewayId &&
+                                            roomDelegations.any { grant ->
+                                                grant.participantId == member.participantId &&
+                                                    grant.purpose == connection.purpose &&
+                                                    "contribute" in grant.allowedActions &&
+                                                    grant.revokedAt == null
+                                            }
+                                    }
+                            }
+                            OutlinedTextField(
+                                value = agentTaskInput,
+                                onValueChange = { agentTaskInput = it.take(4_000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Task for your connected personal agents") },
+                                minLines = 2,
+                                enabled = !busy
+                            )
+                            if (gatewayRoundStatus.isNotBlank()) {
+                                Text(gatewayRoundStatus, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Button(
+                                onClick = {
+                                    val asked = agentTaskInput.trim()
+                                    val selected = readyGateways.toList()
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            val invoker = GatewayRosterInvoker(context)
+                                            val contributions = selected.groupBy { it.purpose }.flatMap { (purpose, group) ->
+                                                val allowedIds = group.map { it.gatewayId }.toSet()
+                                                invoker.invokeAll(asked, selectedProjectId, purpose)
+                                                    .filter { it.gatewayId in allowedIds && it.status != "skipped" }
+                                            }
+                                            var posted = 0
+                                            var failed = 0
+                                            contributions.forEach { contribution ->
+                                                if (contribution.status == "ok") {
+                                                    val member = roomMembers.firstOrNull {
+                                                        it.subjectType == "gateway" && it.externalSubject == contribution.gatewayId
+                                                    }
+                                                    if (member != null) {
+                                                        val output = if (contribution.output.length <= 100_000) contribution.output
+                                                            else contribution.output.take(99_960) + "\n[Output truncated by Core Nexus]"
+                                                        api.postAgentMessage(
+                                                            selectedProjectId,
+                                                            member.participantId,
+                                                            output,
+                                                            contribution.gatewayId,
+                                                            selected.firstOrNull { it.gatewayId == contribution.gatewayId }?.purpose.orEmpty()
+                                                        )
+                                                        posted++
+                                                    } else failed++
+                                                } else failed++
+                                            }
+                                            refreshRoom()
+                                            gatewayRoundStatus = "Agent round complete: $posted attributed contributions, $failed failed."
+                                            agentTaskInput = ""
+                                        } catch (e: Exception) {
+                                            error = e.message?.take(240) ?: "The personal-agent round failed."
+                                        } finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy && readyGateways.isNotEmpty() && agentTaskInput.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (busy) "Agents responding…" else "Ask authorized personal agents") }
+
                             val agentMembers = roomMembers.filter { it.subjectType == "agent" || it.subjectType == "gateway" }
                             if (agentMembers.isNotEmpty()) {
                                 HorizontalDivider()
