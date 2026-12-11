@@ -41,10 +41,13 @@ import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
 import com.corenexus.mobile.data.HostedSupabase
+import com.corenexus.mobile.data.HostedRoomRealtime
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -95,6 +98,7 @@ fun HostedCollaborationScreen() {
     val roomMembers = remember { mutableStateListOf<HostedMember>() }
     val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
     var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
+    var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
     var selectedProjectId by rememberSaveable { mutableStateOf("") }
     var roomDraft by rememberSaveable { mutableStateOf("") }
@@ -149,7 +153,27 @@ fun HostedCollaborationScreen() {
         if (signedIn && api != null) refreshData()
     }
     LaunchedEffect(selectedProjectId, api, signedIn) {
-        if (signedIn && api != null && selectedProjectId.isNotBlank()) refreshRoom()
+        if (signedIn && api != null && selectedProjectId.isNotBlank()) {
+            refreshRoom()
+            realtimeStatus = "Connecting to live room updates…"
+            try {
+                HostedRoomRealtime(HostedSupabase.client(context))
+                    .observeMessages(selectedProjectId) {
+                        realtimeStatus = "Live updates connected"
+                    }
+                    .collect { refreshRoom() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                realtimeStatus = "Live updates unavailable; using 5-second refresh"
+                while (true) {
+                    delay(5_000)
+                    refreshRoom()
+                }
+            }
+        } else {
+            realtimeStatus = "Live updates inactive"
+        }
     }
 
     Column(
@@ -340,6 +364,7 @@ fun HostedCollaborationScreen() {
                         ) {
                             Text("Hosted room · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
                             Text("Messages are synchronized through the authenticated API and attributed to their participant identities.", style = MaterialTheme.typography.bodySmall)
+                            Text(realtimeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             OutlinedButton(
                                 onClick = { scope.launch { refreshRoom() } },
                                 enabled = !busy,
