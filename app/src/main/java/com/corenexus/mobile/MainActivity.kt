@@ -205,6 +205,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
     var critique by rememberSaveable { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
     var phase by remember { mutableStateOf(ConvergencePhase.IDLE) }
 
     PageColumn(
@@ -218,6 +219,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             events.takeLast(8).forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         if (messages.isEmpty()) {
             Text("No local messages yet.", style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -252,6 +254,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                         events.clear()
                         events.addAll(runtime.events().map { "${it.phase.name}: ${it.detail}" })
                         phase = runtime.convergence.currentPhase()
+                        status = "Local agent panel complete."
                         prompt = ""
                     } catch (err: Exception) {
                         error = err.message ?: "Panel failed"
@@ -281,6 +284,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 val scopeGrant = activeGatewayScope
                 running = true
                 error = null
+                status = null
                 scope.launch {
                     try {
                         val results = GatewayRosterInvoker(context).invokeAll(
@@ -302,7 +306,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                         val completed = results.count { it.status == "ok" }
                         val skipped = results.count { it.status == "skipped" }
                         val failed = results.count { it.status == "error" }
-                        error = "Personal-agent round complete: $completed succeeded, $failed failed, $skipped skipped."
+                        status = "Personal-agent round complete: $completed succeeded, $failed failed, $skipped skipped."
                     } catch (err: Exception) {
                         error = err.message ?: "Personal-agent round failed"
                         phase = ConvergencePhase.ERROR
@@ -340,6 +344,8 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 messages.clear()
                 events.clear()
                 phase = ConvergencePhase.IDLE
+                status = null
+                error = null
             },
             enabled = messages.isNotEmpty() && !running,
             modifier = Modifier.fillMaxWidth()
