@@ -20,8 +20,8 @@ BEGIN
   END IF;
 
   v_owner_id := nexus_private.current_owner_id();
-  IF v_owner_id IS NULL OR NOT nexus_private.is_project_owner(p_project_id) THEN
-    RAISE EXCEPTION 'Only the project owner can register a local gateway participant'
+  IF v_owner_id IS NULL OR NOT nexus_private.is_project_member(p_project_id) THEN
+    RAISE EXCEPTION 'Only a project member can register their own local gateway participant'
       USING ERRCODE = '42501';
   END IF;
 
