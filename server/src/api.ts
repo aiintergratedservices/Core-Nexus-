@@ -159,7 +159,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
       }
 
-      match = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/gateway-participants$/i);
+      match = pathname.match(/^\/projects\/([0-9a-f-]+)\/gateway-participants$/i);
       if (match && uuid(match[1]) && method === "POST") {
         if (!boundedText(body.gatewayId, 256) || !boundedText(body.displayName, 120)) {
           return invalid(res, "A gateway ID and display name are required.");
