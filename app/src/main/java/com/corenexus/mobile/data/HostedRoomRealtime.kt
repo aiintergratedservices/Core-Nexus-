@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withTimeout
 
 /**
  * A project-filtered realtime subscription. Postgres RLS still decides which
@@ -30,7 +31,7 @@ class HostedRoomRealtime(private val client: SupabaseClient) {
         return changes
             .map { Unit }
             .onStart {
-                channel.subscribe(blockUntilSubscribed = true)
+                withTimeout(10_000) { channel.subscribe(blockUntilSubscribed = true) }
                 onConnected()
             }
             .onCompletion {
