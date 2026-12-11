@@ -1,0 +1,369 @@
+import { createClient } from "@supabase/supabase-js";
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+
+type JsonRecord = Record<string, unknown>;
+type SupabaseFactory = (url: string, key: string, options?: Record<string, unknown>) => any;
+type ApiDependencies = {
+  env?: NodeJS.ProcessEnv;
+  createClientImpl?: SupabaseFactory;
+};
+
+const MAX_BODY_BYTES = 100_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ACTIONS = new Set(["read_selected_context", "contribute", "critique", "invoke_provider"]);
+const MESSAGE_KINDS = new Set(["human", "agent"]);
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function boundedText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max;
+}
+
+function uuid(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
+function stringArray(value: unknown, maxItems = 50, maxItemLength = 256): value is string[] {
+  return Array.isArray(value) && value.length <= maxItems &&
+    value.every((item) => boundedText(item, maxItemLength));
+}
+
+export function bearerToken(header: string | string[] | undefined): string | null {
+  if (typeof header !== "string") return null;
+  const match = /^Bearer\s+([A-Za-z0-9._~+/_-]+=*)$/i.exec(header.trim());
+  return match?.[1] ?? null;
+}
+
+export function normalizeApiPath(pathname: string): string {
+  const path = pathname.replace(/^\/api\/v1(?=\/|$)/, "").replace(/\/+$/, "");
+  return path || "/";
+}
+
+export function validateCreateProject(body: unknown): { name: string; description: string } | null {
+  if (!isRecord(body) || !boundedText(body.name, 120)) return null;
+  if (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 4000)) return null;
+  return { name: body.name.trim(), description: typeof body.description === "string" ? body.description : "" };
+}
+
+export function validateVoiceConsent(body: unknown): {
+  transcription: boolean;
+  translation: boolean;
+  synthesis: boolean;
+  voice_preserving_dubbing: boolean;
+} | null {
+  if (!isRecord(body)) return null;
+  const keys = ["transcription", "translation", "synthesis", "voicePreservingDubbing"] as const;
+  if (!keys.every((key) => typeof body[key] === "boolean")) return null;
+  if (body.voicePreservingDubbing === true && body.synthesis !== true) return null;
+  return {
+    transcription: body.transcription as boolean,
+    translation: body.translation as boolean,
+    synthesis: body.synthesis as boolean,
+    voice_preserving_dubbing: body.voicePreservingDubbing as boolean
+  };
+}
+
+function parseBody(req: VercelRequest): JsonRecord {
+  const raw = req.body;
+  if (raw === undefined || raw === null || raw === "") return {};
+  let body: unknown = raw;
+  if (typeof raw === "string" || Buffer.isBuffer(raw)) {
+    const text = Buffer.isBuffer(raw) ? raw.toString("utf8") : raw;
+    if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) throw Object.assign(new Error("Request too large"), { status: 413 });
+    try { body = JSON.parse(text); }
+    catch { throw Object.assign(new Error("Invalid JSON"), { status: 400 }); }
+  } else if (Buffer.byteLength(JSON.stringify(raw), "utf8") > MAX_BODY_BYTES) {
+    throw Object.assign(new Error("Request too large"), { status: 413 });
+  }
+  if (!isRecord(body)) throw Object.assign(new Error("A JSON object is required"), { status: 400 });
+  return body;
+}
+
+function reply(res: VercelResponse, status: number, payload: unknown) {
+  return res.status(status).json(payload);
+}
+
+function databaseFailure(res: VercelResponse, error: any) {
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (code === "42501" || code === "PGRST301") {
+    return reply(res, 403, { error: { code: "SCOPE_DENIED", message: "The requested action is outside your current project permissions." } });
+  }
+  if (code === "23505") {
+    return reply(res, 409, { error: { code: "CONFLICT", message: "That resource already exists." } });
+  }
+  if (["23514", "23503", "22P02", "22001"].includes(code)) {
+    return reply(res, 400, { error: { code: "INVALID_REQUEST", message: "The request does not satisfy the resource requirements." } });
+  }
+  console.error("Core Nexus database operation failed", { code: code || "unknown" });
+  return reply(res, 500, { error: { code: "INTERNAL_ERROR", message: "The request could not be completed." } });
+}
+
+function invalid(res: VercelResponse, message: string) {
+  return reply(res, 400, { error: { code: "INVALID_REQUEST", message } });
+}
+
+export function createApiHandler(dependencies: ApiDependencies = {}) {
+  const env = dependencies.env ?? process.env;
+  const makeClient = dependencies.createClientImpl ??
+    (createClient as unknown as SupabaseFactory);
+
+  return async function handler(req: VercelRequest, res: VercelResponse) {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+
+    const method = (req.method ?? "GET").toUpperCase();
+    const pathname = normalizeApiPath(new URL(req.url ?? "/", "http://localhost").pathname);
+
+    if (pathname === "/health" && method === "GET") {
+      return reply(res, 200, { status: "ok", service: "core-nexus-api", apiVersion: "1" });
+    }
+
+    if (method === "OPTIONS") {
+      res.setHeader("Allow", "GET, POST, PUT, DELETE, OPTIONS");
+      return res.status(204).end();
+    }
+
+    const token = bearerToken(req.headers.authorization);
+    if (!token) {
+      return reply(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in and send a bearer access token." } });
+    }
+
+    const supabaseUrl = env.SUPABASE_URL;
+    const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !publicKey) {
+      return reply(res, 503, { error: { code: "BACKEND_NOT_CONFIGURED", message: "The collaboration backend is not configured yet." } });
+    }
+
+    try {
+      const supabase = makeClient(supabaseUrl, publicKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { headers: { Authorization: `Bearer ${token}` } }
+      });
+      const { data: authData, error: authError } = await supabase.auth.getUser(token);
+      const user = authData?.user;
+      if (authError || !user?.id) {
+        return reply(res, 401, { error: { code: "INVALID_SESSION", message: "Your session is invalid or expired. Sign in again." } });
+      }
+
+      const { data: ownerId, error: ownerError } = await supabase.rpc("ensure_core_nexus_owner");
+      if (ownerError || !uuid(ownerId)) return databaseFailure(res, ownerError ?? { code: "OWNER_NOT_READY" });
+
+      let body: JsonRecord = {};
+      if (["POST", "PUT", "PATCH"].includes(method)) {
+        try { body = parseBody(req); }
+        catch (error: any) {
+          return reply(res, error?.status ?? 400, { error: { code: error?.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON", message: error?.status === 413 ? "Request body exceeds the 100 KB limit." : "Send a valid JSON object." } });
+        }
+      }
+
+      if (pathname === "/projects" && method === "GET") {
+        const result = await supabase.from("projects")
+          .select("id,name,description,created_at,archived_at")
+          .is("archived_at", null)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { projects: result.data ?? [] });
+      }
+
+      if (pathname === "/projects" && method === "POST") {
+        const input = validateCreateProject(body);
+        if (!input) return invalid(res, "Project name is required and must be at most 120 characters; description is limited to 4,000.");
+        const result = await supabase.from("projects")
+          .insert({ owner_id: ownerId, name: input.name, description: input.description })
+          .select("id,name,description,created_at")
+          .single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 201, { project: result.data });
+      }
+
+      let match = pathname.match(/^\/projects\/([0-9a-f-]+)\/messages$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.from("messages")
+          .select("id,project_id,participant_id,kind,content,provenance,created_at")
+          .eq("project_id", match[1])
+          .order("created_at", { ascending: true })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { messages: result.data ?? [] });
+      }
+      if (match && uuid(match[1]) && method === "POST") {
+        if (!uuid(body.participantId) || !MESSAGE_KINDS.has(String(body.kind)) ||
+            !boundedText(body.content, 100_000) || (body.provenance !== undefined && !isRecord(body.provenance))) {
+          return invalid(res, "participantId, a valid message kind, and content up to 100,000 characters are required.");
+        }
+        const result = await supabase.from("messages").insert({
+          project_id: match[1], participant_id: body.participantId, kind: String(body.kind),
+          content: body.content, provenance: body.provenance ?? {}
+        }).select("id,project_id,participant_id,kind,content,provenance,created_at").single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 201, { message: result.data });
+      }
+
+      match = pathname.match(/^\/projects\/([0-9a-f-]+)\/members$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.from("project_memberships")
+          .select("project_id,participant_id,role,created_at,revoked_at,participants(id,subject_type,display_name)")
+          .eq("project_id", match[1])
+          .is("revoked_at", null);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { members: result.data ?? [] });
+      }
+
+      match = pathname.match(/^\/projects\/([0-9a-f-]+)\/members\/([0-9a-f-]+)$/i);
+      if (match && uuid(match[1]) && uuid(match[2]) && method === "DELETE") {
+        const result = await supabase.from("project_memberships")
+          .delete()
+          .eq("project_id", match[1])
+          .eq("participant_id", match[2])
+          .select("participant_id")
+          .maybeSingle();
+        if (result.error) return databaseFailure(res, result.error);
+        if (!result.data) return reply(res, 404, { error: { code: "MEMBERSHIP_NOT_FOUND", message: "No active membership was found." } });
+        return reply(res, 200, { removed: true, participantId: result.data.participant_id });
+      }
+
+      if (pathname === "/invitations" && method === "GET") {
+        const result = await supabase.from("project_invitations")
+          .select("id,project_id,invitee_auth_subject,role,expires_at,accepted_at,revoked_at,created_at")
+          .eq("invitee_auth_subject", user.id)
+          .is("accepted_at", null)
+          .is("revoked_at", null)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { invitations: result.data ?? [] });
+      }
+
+      match = pathname.match(/^\/projects\/([0-9a-f-]+)\/invitations$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.from("project_invitations")
+          .select("id,project_id,invitee_auth_subject,role,expires_at,accepted_at,revoked_at,created_at")
+          .eq("project_id", match[1])
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { invitations: result.data ?? [] });
+      }
+      if (match && uuid(match[1]) && method === "POST") {
+        if (!uuid(body.inviteeAuthSubject) || !["contributor", "observer"].includes(String(body.role ?? "contributor"))) {
+          return invalid(res, "A valid invitee auth subject and contributor/observer role are required.");
+        }
+        const expiresAt = body.expiresAt === undefined ? new Date(Date.now() + 7 * 86_400_000).toISOString() : String(body.expiresAt);
+        const expiry = Date.parse(expiresAt);
+        if (!Number.isFinite(expiry) || expiry <= Date.now() || expiry > Date.now() + 7 * 86_400_000) {
+          return invalid(res, "Invitation expiry must be within the next seven days.");
+        }
+        const result = await supabase.from("project_invitations").insert({
+          project_id: match[1], invited_by_owner_id: ownerId,
+          invitee_auth_subject: body.inviteeAuthSubject, role: String(body.role ?? "contributor"),
+          expires_at: expiresAt
+        }).select("id,project_id,invitee_auth_subject,role,expires_at,created_at").single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 201, { invitation: result.data });
+      }
+
+      match = pathname.match(/^\/invitations\/([0-9a-f-]+)\/accept$/i);
+      if (match && uuid(match[1]) && method === "POST") {
+        if (!boundedText(body.displayName, 120) ||
+            !["human", "agent", "gateway"].includes(String(body.subjectType ?? "human")) ||
+            (body.externalSubject !== undefined && !boundedText(body.externalSubject, 256))) {
+          return invalid(res, "A display name and valid participant type are required.");
+        }
+        const result = await supabase.rpc("accept_core_nexus_invitation", {
+          p_invitation_id: match[1],
+          p_display_name: body.displayName.trim(),
+          p_subject_type: body.subjectType ?? "human",
+          p_external_subject: body.externalSubject ?? null
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { participantId: result.data, accepted: true });
+      }
+
+      match = pathname.match(/^\/projects\/([0-9a-f-]+)\/delegations$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.from("delegations")
+          .select("id,project_id,subject_participant_id,purpose,allowed_actions,data_references,provider_allowlist,expires_at,revoked_at,created_at")
+          .eq("project_id", match[1])
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { delegations: result.data ?? [] });
+      }
+      if (match && uuid(match[1]) && method === "POST") {
+        const allowedActions = body.allowedActions;
+        const dataReferences = body.dataReferences ?? [];
+        const providerAllowlist = body.providerAllowlist ?? [];
+        const expiresAt = typeof body.expiresAt === "string" ? Date.parse(body.expiresAt) : NaN;
+        if (!uuid(body.subjectParticipantId) || !boundedText(body.purpose, 500) ||
+            !stringArray(allowedActions, 4, 64) || allowedActions.length === 0 ||
+            allowedActions.some((action) => !ACTIONS.has(action)) ||
+            !stringArray(dataReferences, 50, 256) || !stringArray(providerAllowlist, 20, 100) ||
+            !Number.isFinite(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + 30 * 86_400_000 ||
+            !isRecord(body.consentReceipt)) {
+          return invalid(res, "Delegation requires an owned participant, purpose, allowed actions, selected data references, consent receipt, and expiry within 30 days.");
+        }
+        const result = await supabase.from("delegations").insert({
+          project_id: match[1], owner_id: ownerId, subject_participant_id: body.subjectParticipantId,
+          purpose: body.purpose.trim(), allowed_actions: allowedActions,
+          data_references: dataReferences, provider_allowlist: providerAllowlist,
+          expires_at: new Date(expiresAt).toISOString(), consent_receipt: body.consentReceipt
+        }).select("id,project_id,subject_participant_id,purpose,allowed_actions,data_references,provider_allowlist,expires_at,created_at").single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 201, { delegation: result.data });
+      }
+
+      match = pathname.match(/^\/delegations\/([0-9a-f-]+)\/revoke$/i);
+      if (match && uuid(match[1]) && method === "POST") {
+        const result = await supabase.from("delegations")
+          .update({ revoked_at: new Date().toISOString() })
+          .eq("id", match[1])
+          .is("revoked_at", null)
+          .select("id,revoked_at")
+          .maybeSingle();
+        if (result.error) return databaseFailure(res, result.error);
+        if (!result.data) return reply(res, 404, { error: { code: "DELEGATION_NOT_FOUND", message: "No active delegation was found." } });
+        return reply(res, 200, { delegation: result.data, revoked: true });
+      }
+
+      if (pathname === "/voice/sessions" && method === "POST") {
+        if (!uuid(body.projectId)) return invalid(res, "A valid projectId is required.");
+        const result = await supabase.from("voice_sessions")
+          .insert({ project_id: body.projectId, created_by: ownerId })
+          .select("id,project_id,created_by,created_at")
+          .single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 201, { session: result.data });
+      }
+
+      match = pathname.match(/^\/voice\/sessions\/([0-9a-f-]+)\/consents$/i);
+      if (match && uuid(match[1]) && method === "PUT") {
+        if (!uuid(body.participantId)) return invalid(res, "A valid participantId is required.");
+        const consent = validateVoiceConsent(body);
+        if (!consent) return invalid(res, "Consent flags must be booleans; voice-preserving dubbing also requires synthesis consent.");
+        const result = await supabase.from("voice_consents").upsert({
+          session_id: match[1], participant_id: body.participantId, ...consent,
+          updated_at: new Date().toISOString()
+        }, { onConflict: "session_id,participant_id" })
+          .select("session_id,participant_id,transcription,translation,synthesis,voice_preserving_dubbing,updated_at")
+          .single();
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { consent: result.data });
+      }
+
+      if (method !== "GET" && method !== "POST" && method !== "PUT" && method !== "DELETE") {
+        res.setHeader("Allow", "GET, POST, PUT, DELETE, OPTIONS");
+        return reply(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "This HTTP method is not supported." } });
+      }
+      return reply(res, 404, { error: { code: "NOT_FOUND", message: "The requested API resource does not exist." } });
+    } catch (error: any) {
+      console.error("Core Nexus API request failed", { name: error?.name ?? "Error" });
+      return reply(res, 500, { error: { code: "INTERNAL_ERROR", message: "The request could not be completed." } });
+    }
+  };
+}
+
+export default createApiHandler();

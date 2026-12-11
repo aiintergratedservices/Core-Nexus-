@@ -48,6 +48,23 @@ SELECT (count(*) = 0) AS private_project_hidden FROM public.projects WHERE id = 
 
 INSERT INTO public.messages(project_id, participant_id, kind, content)
 VALUES (:'shared_project', :'participant_b', 'human', 'Owner B contribution');
+
+DO $actor_kind$
+BEGIN
+  BEGIN
+    INSERT INTO public.messages(project_id, participant_id, kind, content)
+    VALUES (
+      (SELECT id FROM public.projects WHERE name = 'Shared project'),
+      (SELECT id FROM public.participants
+        WHERE external_subject = '22222222-2222-4222-8222-222222222222'),
+      'coordinator', 'Client must not impersonate coordinator'
+    );
+    RAISE EXCEPTION 'Authenticated participant unexpectedly wrote a coordinator message';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE 'PASS: coordinator/system messages are not client-writable';
+  END;
+END
+$actor_kind$;
 INSERT INTO public.participants(owner_id, subject_type, external_subject, display_name)
 VALUES (:'owner_b', 'agent', 'owner-b-agent-1', 'Owner B Agent')
 RETURNING id AS agent_b \gset
