@@ -22,6 +22,7 @@ async function fixture(t) {
   const gateway = createGatewayServer({
     displayName: "Test Personal Agent",
     supportedProviders: ["*"],
+    agentCapabilities: ["general-assistant", "research"],
     agent: { invoke: async (request) => { calls.push(request); return `handled by ${request.provider}/${request.model}: ${request.input}`; } },
     ownerToken: OWNER,
     pairingCode: PAIR,
@@ -55,7 +56,7 @@ test("discovery is public and exposes no credential material", async (t) => {
   const doc = await response.json();
   assert.equal(doc.contractVersion, "1.0");
   assert.deepEqual(doc.capabilities, ["agent.invoke", "provider.invoke"]);
-  assert.deepEqual(doc.agentCapabilities, ["general-assistant"]);
+  assert.deepEqual(doc.agentCapabilities, ["general-assistant", "research"]);
   assert.equal(JSON.stringify(doc).includes(OWNER), false);
   assert.equal(JSON.stringify(doc).includes(PAIR), false);
 });
