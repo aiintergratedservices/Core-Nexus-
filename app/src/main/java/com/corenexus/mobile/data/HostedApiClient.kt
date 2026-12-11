@@ -26,6 +26,29 @@ data class HostedInvitation(
     val expiresAt: String
 )
 
+data class HostedParticipant(
+    val id: String,
+    val displayName: String,
+    val subjectType: String
+)
+
+data class HostedMessage(
+    val id: String,
+    val participantId: String,
+    val kind: String,
+    val content: String,
+    val createdAt: String
+)
+
+data class HostedDelegation(
+    val id: String,
+    val participantId: String,
+    val purpose: String,
+    val allowedActions: List<String>,
+    val expiresAt: String,
+    val revokedAt: String?
+)
+
 class HostedApiException(val statusCode: Int, message: String) : Exception(message)
 
 class HostedApiClient(
@@ -43,6 +66,118 @@ class HostedApiClient(
                 !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null
         } catch (_: Exception) {
             false
+        }
+    }
+
+    suspend fun currentParticipant(): HostedParticipant {
+        val item = request("GET", "/me").getJSONObject("participant")
+        return HostedParticipant(
+            id = item.getString("id"),
+            displayName = item.optString("display_name"),
+            subjectType = item.optString("subject_type")
+        )
+    }
+
+    suspend fun listMessages(projectId: String): List<HostedMessage> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/messages")
+        val array = response.optJSONArray("messages") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedMessage(
+                id = item.optString("id"),
+                participantId = item.optString("participant_id"),
+                kind = item.optString("kind"),
+                content = item.optString("content"),
+                createdAt = item.optString("created_at")
+            )
+        }
+    }
+
+    suspend fun postMessage(projectId: String, participantId: String, content: String): HostedMessage {
+        requireUuid(projectId)
+        requireUuid(participantId)
+        require(content.isNotBlank() && content.length <= 100_000) { "Message must be 1–100,000 characters." }
+        val response = request(
+            "POST", "/projects/$projectId/messages",
+            JSONObject()
+                .put("participantId", participantId)
+                .put("kind", "human")
+                .put("content", content)
+                .put("provenance", JSONObject().put("source", "android"))
+        )
+        val item = response.getJSONObject("message")
+        return HostedMessage(
+            id = item.getString("id"),
+            participantId = item.getString("participant_id"),
+            kind = item.getString("kind"),
+            content = item.getString("content"),
+            createdAt = item.getString("created_at")
+        )
+    }
+
+    suspend fun listDelegations(projectId: String): List<HostedDelegation> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/delegations")
+        val array = response.optJSONArray("delegations") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val actions = item.optJSONArray("allowed_actions") ?: JSONArray()
+            HostedDelegation(
+                id = item.optString("id"),
+                participantId = item.optString("subject_participant_id"),
+                purpose = item.optString("purpose"),
+                allowedActions = (0 until actions.length()).map { actions.optString(it) },
+                expiresAt = item.optString("expires_at"),
+                revokedAt = item.optString("revoked_at").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    suspend fun createDelegation(
+        projectId: String,
+        participantId: String,
+        purpose: String,
+        allowedActions: List<String>,
+        dataReferences: List<String>,
+        expiresAt: String
+    ): HostedDelegation {
+        requireUuid(projectId)
+        requireUuid(participantId)
+        require(purpose.isNotBlank() && purpose.length <= 500)
+        val supported = setOf("read_selected_context", "contribute", "critique", "invoke_provider")
+        require(allowedActions.isNotEmpty() && allowedActions.size <= 4 && allowedActions.all { it in supported })
+        require(dataReferences.size <= 50)
+        val response = request(
+            "POST", "/projects/$projectId/delegations",
+            JSONObject()
+                .put("subjectParticipantId", participantId)
+                .put("purpose", purpose.trim())
+                .put("allowedActions", JSONArray(allowedActions))
+                .put("dataReferences", JSONArray(dataReferences))
+                .put("providerAllowlist", JSONArray())
+                .put("expiresAt", expiresAt)
+                .put("consentReceipt", JSONObject().put("approvedInApp", true).put("approvedAt", java.time.Instant.now().toString()))
+        )
+        val item = response.getJSONObject("delegation")
+        return HostedDelegation(
+            id = item.getString("id"),
+            participantId = item.getString("subject_participant_id"),
+            purpose = item.getString("purpose"),
+            allowedActions = allowedActions,
+            expiresAt = item.getString("expires_at"),
+            revokedAt = null
+        )
+    }
+
+    suspend fun revokeDelegation(delegationId: String) {
+        requireUuid(delegationId)
+        request("POST", "/delegations/$delegationId/revoke")
+    }
+
+    private fun requireUuid(value: String) {
+        require(runCatching { java.util.UUID.fromString(value).toString() == value.lowercase() }.getOrDefault(false)) {
+            "A valid resource ID is required."
         }
     }
 
