@@ -63,6 +63,8 @@ export function createGatewayServer({
   const grants = new Map();
   const usedRequests = new Map();
   const rateWindows = new Map();
+  const pairingAttempts = new Map();
+  let pairingUsed = false;
   const activeInvocations = new Map();
   const audit = [];
   const addAudit = (event) => {
@@ -83,6 +85,17 @@ export function createGatewayServer({
     if (req.socket.encrypted) return true;
     if (trustedProxy && req.headers["x-forwarded-proto"] === "https") return true;
     return isLoopback(req.socket.remoteAddress);
+  };
+  const pairingAllowed = (remoteAddress) => {
+    const current = now();
+    const window = pairingAttempts.get(remoteAddress);
+    if (!window || current - window.start >= 60_000) {
+      pairingAttempts.set(remoteAddress, { start: current, count: 1 });
+      return true;
+    }
+    if (window.count >= 5) return false;
+    window.count += 1;
+    return true;
   };
   const rateAllowed = (connectionId) => {
     const current = now();
@@ -114,8 +127,11 @@ export function createGatewayServer({
       }
 
       if (req.method === "POST" && url.pathname === "/v1/pairing/exchange") {
+        if (!pairingAllowed(req.socket.remoteAddress ?? "unknown")) return fail(res, 429, "PAIRING_RATE_LIMITED", "Too many pairing attempts.");
+        if (pairingUsed) return fail(res, 409, "PAIRING_CODE_USED", "This pairing code has already been used. Rotate it on the agent host to pair again.");
         const body = await readJson(req, maxBodyBytes);
-        if (!equalSecret(sha256(body.pairingCode ?? ""), pairingHash)) return fail(res, 401, "PAIRING_DENIED", "Owner pairing approval is invalid.");
+        if (!equalSecret(sha256(String(body.pairingCode ?? "")), pairingHash)) return fail(res, 401, "PAIRING_DENIED", "Owner pairing approval is invalid.");
+        pairingUsed = true;
         const token = randomBytes(32).toString("base64url");
         const connectionId = randomUUID();
         const expiresAt = now() + tokenTtlMs;
@@ -188,6 +204,7 @@ export function createGatewayServer({
         if (!grant.allowedProviders.includes(body.provider) || !grant.allowedModels.includes(body.model)) return fail(res, 403, "PROVIDER_DENIED", "Provider or model is outside the approved grant.");
         if (body.input.length > grant.maxInputChars) return fail(res, 413, "INPUT_LIMIT", "Input exceeds the approved grant limit.");
         if (grant.invocationCount >= grant.maxInvocations) return fail(res, 429, "GRANT_LIMIT", "Approved invocation limit reached.");
+        for (const [key, seenAt] of usedRequests) if (now() - seenAt > 10 * 60 * 1000) usedRequests.delete(key);
         const replayKey = connection.connectionId + ":" + body.requestId;
         if (usedRequests.has(replayKey)) return fail(res, 409, "REPLAY_DETECTED", "This request identifier has already been used.");
         usedRequests.set(replayKey, now());
