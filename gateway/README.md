@@ -25,7 +25,7 @@ This reference server supplies those routes. A non-Node agent can implement the 
 
 ## Quick start
 
-Requires Node.js 20 or newer. No third-party npm packages are required.
+Requires Node.js 20.3 or newer. No third-party npm packages are required.
 
 1. Run the included credential-free smoke-test agent, or replace it with a narrow adapter for your own assistant. A custom adapter exports `async function invoke({ capability, provider, model, input, purpose, projectId, signal })`. It can run as a native agent capability without naming a model vendor, or optionally expose provider/model routes. It should route to the existing agent runtime without exposing provider keys or broad private memory.
 
