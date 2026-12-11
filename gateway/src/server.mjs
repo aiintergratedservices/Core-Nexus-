@@ -1,0 +1,210 @@
+import http from "node:http";
+import { createHash, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
+
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+const equalSecret = (a, b) => {
+  const left = Buffer.from(String(a ?? ""));
+  const right = Buffer.from(String(b ?? ""));
+  return left.length === right.length && timingSafeEqual(left, right);
+};
+const json = (res, status, body) => {
+  const data = Buffer.from(JSON.stringify(body));
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": data.length, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  res.end(data);
+};
+const bearer = (req) => {
+  const value = req.headers.authorization ?? "";
+  return value.startsWith("Bearer ") ? value.slice(7) : "";
+};
+const validText = (value, max = 200) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+const isLoopback = (address = "") => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address);
+
+async function readJson(req, maxBytes) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) throw Object.assign(new Error("Request too large"), { status: 413 });
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw Object.assign(new Error("Invalid JSON"), { status: 400 });
+  }
+}
+
+/**
+ * Provider-neutral Personal Agent Gateway reference server.
+ * The adapter is the only component allowed to access the agent's private tools or provider setup.
+ * The gateway passes it only the input explicitly supplied with an active project grant.
+ */
+export function createGatewayServer({
+  gatewayId = randomUUID(),
+  displayName,
+  agent,
+  supportedProviders = [],
+  ownerToken,
+  pairingCode,
+  tokenTtlMs = 60 * 60 * 1000,
+  maxBodyBytes = 128 * 1024,
+  requireHttps = true,
+  trustedProxy = false,
+  now = () => Date.now()
+}) {
+  if (!validText(displayName, 120)) throw new Error("displayName is required");
+  if (!agent || typeof agent.invoke !== "function") throw new Error("agent.invoke is required");
+  if (!validText(ownerToken, 256) || ownerToken.length < 32) throw new Error("ownerToken must contain at least 32 characters");
+  if (!validText(pairingCode, 128) || pairingCode.length < 8) throw new Error("pairingCode must contain at least 8 characters");
+
+  const ownerHash = sha256(ownerToken);
+  const pairingHash = sha256(pairingCode);
+  const connections = new Map();
+  const grants = new Map();
+  const usedRequests = new Map();
+  const rateWindows = new Map();
+  const audit = [];
+  const addAudit = (event) => {
+    audit.push({ at: new Date(now()).toISOString(), ...event });
+    if (audit.length > 1000) audit.shift();
+  };
+  const fail = (res, status, code, message) => json(res, status, { error: { code, message } });
+  const authenticateOwner = (req) => equalSecret(sha256(bearer(req)), ownerHash);
+  const authenticateConnection = (req) => {
+    const token = bearer(req);
+    if (!token) return null;
+    const connection = connections.get(sha256(token));
+    if (!connection || connection.expiresAt <= now() || connection.revokedAt) return null;
+    return connection;
+  };
+  const checkTransport = (req) => {
+    if (!requireHttps) return true;
+    if (req.socket.encrypted) return true;
+    if (trustedProxy && req.headers["x-forwarded-proto"] === "https") return true;
+    return isLoopback(req.socket.remoteAddress);
+  };
+  const rateAllowed = (connectionId) => {
+    const current = now();
+    const window = rateWindows.get(connectionId);
+    if (!window || current - window.start >= 60_000) {
+      rateWindows.set(connectionId, { start: current, count: 1 });
+      return true;
+    }
+    if (window.count >= 30) return false;
+    window.count += 1;
+    return true;
+  };
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      if (!checkTransport(req)) return fail(res, 426, "HTTPS_REQUIRED", "Use HTTPS for remote gateway connections.");
+      const url = new URL(req.url ?? "/", "http://gateway.local");
+      if (req.method === "GET" && url.pathname === "/health") return json(res, 200, { status: "ok" });
+      if (req.method === "GET" && url.pathname === "/.well-known/personal-agent-gateway") {
+        return json(res, 200, {
+          contractVersion: "1.0",
+          gatewayId,
+          displayName,
+          capabilities: ["provider.invoke"],
+          supportedProviders,
+          authMethods: ["owner-approved-pairing"],
+          privacy: { providerCredentialsRemainAtGateway: true, privateMemorySharedByDefault: false }
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/pairing/exchange") {
+        const body = await readJson(req, maxBodyBytes);
+        if (!equalSecret(sha256(body.pairingCode ?? ""), pairingHash)) return fail(res, 401, "PAIRING_DENIED", "Owner pairing approval is invalid.");
+        const token = randomBytes(32).toString("base64url");
+        const connectionId = randomUUID();
+        const expiresAt = now() + tokenTtlMs;
+        connections.set(sha256(token), { connectionId, expiresAt, revokedAt: null });
+        addAudit({ event: "connection.paired", connectionId });
+        return json(res, 201, { accessToken: token, tokenType: "Bearer", connectionId, expiresAt: new Date(expiresAt).toISOString() });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/grants") {
+        if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
+        const body = await readJson(req, maxBodyBytes);
+        const connection = [...connections.values()].find((item) => item.connectionId === body.connectionId && item.expiresAt > now() && !item.revokedAt);
+        if (!connection) return fail(res, 404, "CONNECTION_NOT_FOUND", "Active paired connection not found.");
+        if (!validText(body.projectId, 128) || !validText(body.purpose, 500)) return fail(res, 400, "INVALID_GRANT", "Project and task purpose are required.");
+        if (!Array.isArray(body.allowedProviders) || body.allowedProviders.length === 0 || body.allowedProviders.some((v) => !validText(v, 100))) return fail(res, 400, "INVALID_GRANT", "At least one provider identifier is required.");
+        if (!Array.isArray(body.allowedModels) || body.allowedModels.length === 0 || body.allowedModels.some((v) => !validText(v, 100))) return fail(res, 400, "INVALID_GRANT", "At least one model identifier is required.");
+        const expiresAt = Date.parse(body.expiresAt);
+        if (!Number.isFinite(expiresAt) || expiresAt <= now() || expiresAt > now() + 30 * 24 * 60 * 60 * 1000) return fail(res, 400, "INVALID_EXPIRY", "Grant expiry must be within the next 30 days.");
+        const grant = {
+          grantId: randomUUID(), connectionId: body.connectionId, projectId: body.projectId,
+          purpose: body.purpose, allowedProviders: [...new Set(body.allowedProviders)],
+          allowedModels: [...new Set(body.allowedModels)], expiresAt,
+          maxInputChars: Math.min(Math.max(Number(body.maxInputChars) || 4000, 1), 20000),
+          maxOutputChars: Math.min(Math.max(Number(body.maxOutputChars) || 12000, 1), 40000),
+          maxInvocations: Math.min(Math.max(Number(body.maxInvocations) || 30, 1), 500),
+          invocationCount: 0, revokedAt: null
+        };
+        grants.set(grant.grantId, grant);
+        addAudit({ event: "grant.created", grantId: grant.grantId, connectionId: grant.connectionId, projectId: grant.projectId });
+        return json(res, 201, { grantId: grant.grantId, projectId: grant.projectId, purpose: grant.purpose, allowedProviders: grant.allowedProviders, allowedModels: grant.allowedModels, expiresAt: new Date(expiresAt).toISOString() });
+      }
+
+      const revokeMatch = url.pathname.match(/^\/v1\/grants\/([0-9a-f-]+)\/revoke$/i);
+      if (req.method === "POST" && revokeMatch) {
+        if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
+        const grant = grants.get(revokeMatch[1]);
+        if (!grant) return fail(res, 404, "GRANT_NOT_FOUND", "Grant not found.");
+        grant.revokedAt = now();
+        addAudit({ event: "grant.revoked", grantId: grant.grantId, projectId: grant.projectId });
+        return json(res, 200, { grantId: grant.grantId, revoked: true });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/invocations") {
+        const connection = authenticateConnection(req);
+        if (!connection) return fail(res, 401, "CONNECTION_AUTH_REQUIRED", "Pair this agent with owner approval before invoking it.");
+        if (!rateAllowed(connection.connectionId)) return fail(res, 429, "RATE_LIMITED", "Gateway request limit reached.");
+        const body = await readJson(req, maxBodyBytes);
+        if (!validText(body.requestId, 128) || !validText(body.grantId, 64) || !validText(body.projectId, 128) ||
+            !validText(body.provider, 100) || !validText(body.model, 100) || !validText(body.purpose, 500) ||
+            typeof body.input !== "string" || body.input.length === 0) {
+          return fail(res, 400, "INVALID_INVOCATION", "Required invocation fields are missing or invalid.");
+        }
+        const grant = grants.get(body.grantId);
+        if (!grant || grant.connectionId !== connection.connectionId || grant.revokedAt || grant.expiresAt <= now()) return fail(res, 403, "GRANT_INACTIVE", "No active grant authorizes this connection.");
+        if (grant.projectId !== body.projectId || grant.purpose !== body.purpose) return fail(res, 403, "SCOPE_DENIED", "Project or task purpose is outside the approved grant.");
+        if (!grant.allowedProviders.includes(body.provider) || !grant.allowedModels.includes(body.model)) return fail(res, 403, "PROVIDER_DENIED", "Provider or model is outside the approved grant.");
+        if (body.input.length > grant.maxInputChars) return fail(res, 413, "INPUT_LIMIT", "Input exceeds the approved grant limit.");
+        if (grant.invocationCount >= grant.maxInvocations) return fail(res, 429, "GRANT_LIMIT", "Approved invocation limit reached.");
+        const replayKey = connection.connectionId + ":" + body.requestId;
+        if (usedRequests.has(replayKey)) return fail(res, 409, "REPLAY_DETECTED", "This request identifier has already been used.");
+        usedRequests.set(replayKey, now());
+        grant.invocationCount += 1;
+
+        const invocationId = randomUUID();
+        const controller = new AbortController();
+        req.on("aborted", () => controller.abort());
+        addAudit({ event: "invocation.started", invocationId, grantId: grant.grantId, projectId: grant.projectId, provider: body.provider, model: body.model });
+        try {
+          const result = await agent.invoke({
+            invocationId, provider: body.provider, model: body.model, input: body.input,
+            purpose: grant.purpose, projectId: grant.projectId, signal: controller.signal
+          });
+          if (typeof result !== "string" || result.length === 0) return fail(res, 502, "AGENT_EMPTY_RESPONSE", "Agent returned no text response.");
+          if (result.length > grant.maxOutputChars) return fail(res, 502, "OUTPUT_LIMIT", "Agent response exceeded the approved output limit.");
+          addAudit({ event: "invocation.completed", invocationId, grantId: grant.grantId, projectId: grant.projectId, outputChars: result.length });
+          return json(res, 200, { invocationId, gatewayId, provider: body.provider, model: body.model, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
+        } catch {
+          addAudit({ event: "invocation.failed", invocationId, grantId: grant.grantId, projectId: grant.projectId });
+          return fail(res, 502, "AGENT_INVOCATION_FAILED", "The personal agent could not complete this request.");
+        }
+      }
+      return fail(res, 404, "NOT_FOUND", "Endpoint not found.");
+    } catch (error) {
+      if (!res.headersSent) fail(res, error.status ?? 500, error.status === 413 ? "REQUEST_TOO_LARGE" : "REQUEST_FAILED", error.status ? error.message : "Request could not be completed.");
+    }
+  });
+
+  return {
+    server,
+    auditTrail: () => audit.map((event) => ({ ...event })),
+    close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  };
+}
