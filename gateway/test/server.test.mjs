@@ -20,16 +20,18 @@ const baseGrant = (connectionId) => ({
   maxInvocations: 10
 });
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const calls = [];
   const gateway = createGatewayServer({
     displayName: "Test Personal Agent",
     supportedProviders: ["*"],
     agentCapabilities: ["general-assistant", "research"],
-    agent: { invoke: async (request) => { calls.push(request); return `handled by ${request.provider}/${request.model}: ${request.input}`; } },
+    agent: options.agent ?? { invoke: async (request) => { calls.push(request); return `handled by ${request.provider}/${request.model}: ${request.input}`; } },
     ownerToken: OWNER,
     pairingCode: PAIR,
-    requireHttps: false
+    requireHttps: false,
+    ...(options.invocationTimeoutMs ? { invocationTimeoutMs: options.invocationTimeoutMs } : {}),
+    ...(options.maxConcurrentInvocations ? { maxConcurrentInvocations: options.maxConcurrentInvocations } : {})
   });
   await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
   const address = gateway.server.address();
@@ -212,6 +214,45 @@ test("rejects stale invocation timestamps", async (t) => {
     }
   });
   assert.equal(response.status, 400);
+});
+
+test("invocation deadlines return a bounded timeout response", async (t) => {
+  const { request, paired, grant } = await fixture(t, {
+    invocationTimeoutMs: 1_000,
+    agent: { invoke: () => new Promise(() => {}) }
+  });
+  const response = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: grant.grantId,
+      projectId: "project-123", purpose: "Review the selected design brief",
+      provider: "kortana-local", model: "agent-v1", input: "This agent never responds."
+    }
+  });
+  assert.equal(response.status, 504);
+  assert.equal((await response.json()).error.code, "INVOCATION_TIMEOUT");
+});
+
+test("gateway enforces a bounded number of concurrent invocations", async (t) => {
+  let finishAgent;
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  const { request, paired, grant } = await fixture(t, {
+    maxConcurrentInvocations: 1,
+    agent: { invoke: () => new Promise((resolve) => { finishAgent = resolve; markStarted(); }) }
+  });
+  const payload = (requestId) => ({
+    requestId, sentAt: new Date().toISOString(), grantId: grant.grantId,
+    projectId: "project-123", purpose: "Review the selected design brief",
+    provider: "kortana-local", model: "agent-v1", input: "One bounded invocation."
+  });
+  const first = request("/v1/invocations", { method: "POST", token: paired.accessToken, body: payload(randomUUID()) });
+  await started;
+  const second = await request("/v1/invocations", { method: "POST", token: paired.accessToken, body: payload(randomUUID()) });
+  assert.equal(second.status, 429);
+  assert.equal((await second.json()).error.code, "CONCURRENCY_LIMIT");
+  finishAgent("First invocation completed.");
+  assert.equal((await first).status, 200);
 });
 
 test("revocation suppresses the result of an invocation already in progress", async (t) => {

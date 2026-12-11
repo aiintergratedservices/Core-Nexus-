@@ -52,6 +52,8 @@ export function createGatewayServer({
   pairingCode,
   tokenTtlMs = 60 * 60 * 1000,
   maxBodyBytes = 128 * 1024,
+  maxConcurrentInvocations = 5,
+  invocationTimeoutMs = 120_000,
   requireHttps = true,
   trustedProxy = false,
   stateFile = null,
@@ -62,6 +64,8 @@ export function createGatewayServer({
   if (!agent || typeof agent.invoke !== "function") throw new Error("agent.invoke is required");
   if (!validText(ownerToken, 256) || ownerToken.length < 32) throw new Error("ownerToken must contain at least 32 characters");
   if (!validText(pairingCode, 128) || pairingCode.length < 8) throw new Error("pairingCode must contain at least 8 characters");
+  if (!Number.isInteger(maxConcurrentInvocations) || maxConcurrentInvocations < 1 || maxConcurrentInvocations > 100) throw new Error("maxConcurrentInvocations must be between 1 and 100");
+  if (!Number.isInteger(invocationTimeoutMs) || invocationTimeoutMs < 1_000 || invocationTimeoutMs > 300_000) throw new Error("invocationTimeoutMs must be between 1,000 and 300,000 milliseconds");
 
   const ownerHash = sha256(ownerToken);
   const pairingHash = sha256(pairingCode);
@@ -330,6 +334,7 @@ export function createGatewayServer({
         if (hasProviderModel && (!grant.allowedProviders.includes(body.provider) || !grant.allowedModels.includes(body.model))) return fail(res, 403, "PROVIDER_DENIED", "Provider or model is outside the approved grant.");
         if (body.input.length > grant.maxInputChars) return fail(res, 413, "INPUT_LIMIT", "Input exceeds the approved grant limit.");
         if (grant.invocationCount >= grant.maxInvocations) return fail(res, 429, "GRANT_LIMIT", "Approved invocation limit reached.");
+        if (activeInvocations.size >= maxConcurrentInvocations) return fail(res, 429, "CONCURRENCY_LIMIT", "Gateway is at its approved concurrent invocation limit. Retry shortly.");
         for (const [key, seenAt] of usedRequests) if (now() - seenAt > 10 * 60 * 1000) usedRequests.delete(key);
         const replayKey = connection.connectionId + ":" + body.requestId;
         if (usedRequests.has(replayKey)) return fail(res, 409, "REPLAY_DETECTED", "This request identifier has already been used.");
@@ -348,21 +353,36 @@ export function createGatewayServer({
         const controller = new AbortController();
         activeInvocations.set(invocationId, { grantId: grant.grantId, connectionId: connection.connectionId, controller });
         req.on("aborted", () => controller.abort());
+        let timeoutHandle;
         try {
-          const result = await agent.invoke({
+          const agentResult = agent.invoke({
             invocationId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, input: body.input,
             purpose: grant.purpose, projectId: grant.projectId, signal: controller.signal
           });
+          const timeout = new Promise((_, reject) => {
+            timeoutHandle = setTimeout(() => {
+              controller.abort();
+              const error = new Error("Agent invocation timed out.");
+              error.code = "INVOCATION_TIMEOUT";
+              reject(error);
+            }, invocationTimeoutMs);
+          });
+          const result = await Promise.race([agentResult, timeout]);
           if (grant.revokedAt || grant.expiresAt <= now() || connection.revokedAt || connection.expiresAt <= now()) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked before the invocation completed.");
           if (typeof result !== "string" || result.length === 0) return fail(res, 502, "AGENT_EMPTY_RESPONSE", "Agent returned no text response.");
           if (result.length > grant.maxOutputChars) return fail(res, 502, "OUTPUT_LIMIT", "Agent response exceeded the approved output limit.");
           addAudit({ event: "invocation.completed", invocationId, grantId: grant.grantId, projectId: grant.projectId, outputChars: result.length });
           return json(res, 200, { invocationId, gatewayId: stableGatewayId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
-        } catch {
+        } catch (error) {
           if (grant.revokedAt || connection.revokedAt) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked during the invocation.");
+          if (error?.code === "INVOCATION_TIMEOUT") {
+            addAudit({ event: "invocation.timed_out", invocationId, grantId: grant.grantId, projectId: grant.projectId });
+            return fail(res, 504, "INVOCATION_TIMEOUT", "The personal agent did not respond before the invocation deadline.");
+          }
           addAudit({ event: "invocation.failed", invocationId, grantId: grant.grantId, projectId: grant.projectId });
           return fail(res, 502, "AGENT_INVOCATION_FAILED", "The personal agent could not complete this request.");
         } finally {
+          clearTimeout(timeoutHandle);
           activeInvocations.delete(invocationId);
         }
       }
