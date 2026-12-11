@@ -46,6 +46,7 @@ Core Nexus is a human-owned collaboration platform where people, their personal 
 
 - docs/6.0-ROADMAP.md
 - docs/GATEWAY-CONTRACT.md
+- docs/KORTANA-GATEWAY-INTEGRATION.md
 - docs/COLLECTIVE-SECURITY.md
 - docs/UNIVERSAL-VOICE.md
 - docs/ALPHA-LOCAL-DATA.md
