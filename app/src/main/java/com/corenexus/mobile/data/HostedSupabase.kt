@@ -7,6 +7,7 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.providers.builtin.OTP
+import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.createSupabaseClient
 
 object HostedSupabase {
@@ -30,6 +31,7 @@ object HostedSupabase {
                     autoSaveToStorage = true
                     alwaysAutoRefresh = true
                 }
+                install(Realtime)
             }.also { instance = it }
         }
     }
