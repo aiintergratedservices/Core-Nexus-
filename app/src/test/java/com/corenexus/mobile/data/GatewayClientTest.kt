@@ -3,6 +3,7 @@ package com.corenexus.mobile.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.json.JSONObject
 
 class GatewayClientTest {
     @Test
@@ -35,4 +36,34 @@ class GatewayClientTest {
             GatewayClient.normalizeOrigin("https://agent.example.com#fragment")
         }
     }
+    @Test
+    fun acceptsOnlyCompleteVersionOneGatewayDiscovery() {
+        val discovery = GatewayClient.parseDiscoveryDocument(
+            JSONObject()
+                .put("contractVersion", "1.0")
+                .put("gatewayId", "agent-123")
+                .put("displayName", "Independent Agent")
+                .put("capabilities", org.json.JSONArray().put("agent.invoke"))
+                .put("agentCapabilities", org.json.JSONArray().put("research"))
+        )
+        assertEquals("agent-123", discovery.gatewayId)
+        assertEquals("Independent Agent", discovery.displayName)
+        assertEquals("1.0", discovery.contractVersion)
+        assertEquals(listOf("research"), discovery.agentCapabilities)
+    }
+
+    @Test
+    fun rejectsUnsupportedOrIncompleteGatewayDiscovery() {
+        assertThrows(GatewayException::class.java) {
+            GatewayClient.parseDiscoveryDocument(
+                JSONObject().put("contractVersion", "2.0").put("gatewayId", "agent").put("displayName", "Agent")
+            )
+        }
+        assertThrows(GatewayException::class.java) {
+            GatewayClient.parseDiscoveryDocument(
+                JSONObject().put("contractVersion", "1.0").put("displayName", "Agent")
+            )
+        }
+    }
+
 }
