@@ -107,9 +107,19 @@ export function createGatewayServer({
       }
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), Math.min(maxDurationMs, grant.max_duration_ms ?? maxDurationMs));
+      let timeout;
+      const timeoutMs = Math.min(maxDurationMs, grant.max_duration_ms ?? maxDurationMs);
+      const timeoutPromise = new Promise((_, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(Object.assign(new Error("Invocation timed out"), { status: 504 }));
+        }, timeoutMs);
+      });
       try {
-        const result = await providerInvoker({ provider, model, input, purpose, projectId: project_id ?? null, signal: controller.signal, limits: { maxOutputTokens: grant.max_output_tokens ?? 2048 } });
+        const result = await Promise.race([
+          providerInvoker({ provider, model, input, purpose, projectId: project_id ?? null, signal: controller.signal, limits: { maxOutputTokens: grant.max_output_tokens ?? 2048 } }),
+          timeoutPromise
+        ]);
         await audit({ event: "invocation.completed", request_id, subject: clientId, grant_id: grant.id, provider, model, project_id: project_id ?? null, status: "completed" });
         return json(res, 200, { request_id, invocation_id: randomUUID(), gateway_id: gatewayId, provider, model, status: "completed", output: String(result.output ?? ""), usage: result.usage ?? null, completed_at: new Date(now()).toISOString() });
       } finally { clearTimeout(timeout); }
