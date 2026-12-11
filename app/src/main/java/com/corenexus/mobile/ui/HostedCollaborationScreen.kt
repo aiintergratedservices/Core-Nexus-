@@ -107,6 +107,7 @@ fun HostedCollaborationScreen() {
     val roomMessages = remember { mutableStateListOf<HostedMessage>() }
     val roomMembers = remember { mutableStateListOf<HostedMember>() }
     val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
+    val agentGrants = remember { mutableStateListOf<HostedDelegation>() }
     val agentTasks = remember { mutableStateListOf<HostedAgentTask>() }
     val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
     var agentTaskInput by rememberSaveable { mutableStateOf("") }
@@ -156,6 +157,7 @@ fun HostedCollaborationScreen() {
             roomMessages.clear()
             roomMembers.clear()
             roomDelegations.clear()
+            agentGrants.clear()
             agentTasks.clear()
             return
         }
@@ -163,6 +165,7 @@ fun HostedCollaborationScreen() {
             val nextMessages = client.listMessages(projectId)
             val nextMembers = client.listMembers(projectId)
             val nextDelegations = client.listDelegations(projectId)
+            val nextAgentGrants = client.listProjectAgentGrants(projectId)
             val nextAgentTasks = client.listAgentTasks(projectId)
             val nextVoiceSessions = client.listVoiceSessions(projectId)
             roomMessages.clear()
@@ -171,6 +174,8 @@ fun HostedCollaborationScreen() {
             roomMembers.addAll(nextMembers)
             roomDelegations.clear()
             roomDelegations.addAll(nextDelegations)
+            agentGrants.clear()
+            agentGrants.addAll(nextAgentGrants)
             agentTasks.clear()
             agentTasks.addAll(nextAgentTasks)
             if (voiceSession?.id !in nextVoiceSessions.map { it.id }) {
@@ -639,7 +644,7 @@ fun HostedCollaborationScreen() {
                             val localGatewayParticipantIds = localGatewayMembers.map { it.participantId }.toSet()
                             val remoteDelegatedMembers = agentMembers.filter { member ->
                                 member.participantId !in localGatewayParticipantIds &&
-                                    roomDelegations.any { grant ->
+                                    agentGrants.any { grant ->
                                         grant.participantId == member.participantId &&
                                             grant.purpose == delegationPurpose &&
                                             "contribute" in grant.allowedActions &&
