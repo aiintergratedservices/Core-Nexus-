@@ -333,15 +333,15 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
 
       match = pathname.match(/^\/delegations\/([0-9a-f-]+)\/revoke$/i);
       if (match && uuid(match[1]) && method === "POST") {
-        const result = await supabase.from("delegations")
-          .update({ revoked_at: new Date().toISOString() })
-          .eq("id", match[1])
-          .is("revoked_at", null)
-          .select("id,revoked_at")
-          .maybeSingle();
+        const result = await supabase.rpc("revoke_core_nexus_delegation", {
+          p_delegation_id: match[1]
+        });
         if (result.error) return databaseFailure(res, result.error);
-        if (!result.data) return reply(res, 404, { error: { code: "DELEGATION_NOT_FOUND", message: "No active delegation was found." } });
-        return reply(res, 200, { delegation: result.data, revoked: true });
+        if (!uuid(result.data)) return reply(res, 404, { error: { code: "DELEGATION_NOT_FOUND", message: "No active delegation was found." } });
+        return reply(res, 200, {
+          delegation: { id: result.data, revoked_at: new Date().toISOString() },
+          revoked: true
+        });
       }
 
       if (pathname === "/voice/sessions" && method === "POST") {

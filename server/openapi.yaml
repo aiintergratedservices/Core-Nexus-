@@ -164,8 +164,10 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
+      description: The delegation owner or project owner may revoke the active grant. Revocation is audited and does not permit changing grant scope.
       responses:
         '200': {description: Delegation revoked}
+        '403': {description: Caller is neither the delegation owner nor project owner}
         '404': {description: Active delegation not found}
   /voice/sessions:
     post:
