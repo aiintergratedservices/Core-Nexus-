@@ -114,6 +114,24 @@ test("RLS denials are returned as a sanitized forbidden response", async () => {
   assert.equal(JSON.stringify(state.body).includes("internal RLS details"), false);
 });
 
+test("agent invitations require an explicit owner-selected external subject", async () => {
+  let rpcCalled = false;
+  const fakeClient = {
+    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+    rpc: async () => { rpcCalled = true; return { data: "22222222-2222-4222-8222-222222222222", error: null }; },
+    from: () => ({})
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => fakeClient) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/invitations/33333333-3333-4333-8333-333333333333/accept",
+    { authorization: "Bearer user-jwt" }, { displayName: "My Agent", subjectType: "agent" }), res);
+  assert.equal(state.status, 400);
+  assert.equal((state.body as any).error.code, "INVALID_REQUEST");
+  assert.equal(rpcCalled, false);
+});
 test("invitees can list pending invitations through their authenticated scope", async () => {
   const calls: string[] = [];
   const query = {

@@ -268,16 +268,18 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
 
       match = pathname.match(/^\/invitations\/([0-9a-f-]+)\/accept$/i);
       if (match && uuid(match[1]) && method === "POST") {
+        const subjectType = String(body.subjectType ?? "human");
         if (!boundedText(body.displayName, 120) ||
-            !["human", "agent", "gateway"].includes(String(body.subjectType ?? "human")) ||
+            !["human", "agent", "gateway"].includes(subjectType) ||
+            (subjectType !== "human" && !boundedText(body.externalSubject, 256)) ||
             (body.externalSubject !== undefined && !boundedText(body.externalSubject, 256))) {
-          return invalid(res, "A display name and valid participant type are required.");
+          return invalid(res, "A display name is required; agent/gateway participants also require an owner-selected external subject.");
         }
         const result = await supabase.rpc("accept_core_nexus_invitation", {
           p_invitation_id: match[1],
           p_display_name: body.displayName.trim(),
-          p_subject_type: body.subjectType ?? "human",
-          p_external_subject: body.externalSubject ?? null
+          p_subject_type: subjectType,
+          p_external_subject: subjectType === "human" ? null : String(body.externalSubject).trim()
         });
         if (result.error) return databaseFailure(res, result.error);
         return reply(res, 200, { participantId: result.data, accepted: true });
