@@ -49,7 +49,7 @@ SELECT (count(*) = 0) AS private_project_hidden FROM public.projects WHERE id = 
 INSERT INTO public.messages(project_id, participant_id, kind, content)
 VALUES (:'shared_project', :'participant_b', 'human', 'Owner B contribution');
 
-DO $
+DO $actor_kind$
 BEGIN
   BEGIN
     INSERT INTO public.messages(project_id, participant_id, kind, content)
@@ -64,7 +64,7 @@ BEGIN
     RAISE NOTICE 'PASS: coordinator/system messages are not client-writable';
   END;
 END
-$;
+$actor_kind$;
 INSERT INTO public.participants(owner_id, subject_type, external_subject, display_name)
 VALUES (:'owner_b', 'agent', 'owner-b-agent-1', 'Owner B Agent')
 RETURNING id AS agent_b \gset
