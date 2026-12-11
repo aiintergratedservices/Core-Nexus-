@@ -331,7 +331,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 201, { delegation: result.data });
       }
 
-      match = pathname.match(/^\\/delegations\\/([0-9a-f-]+)\\/revoke$/i);
+      match = pathname.match(/^\/delegations\/([0-9a-f-]+)\/revoke$/i);
       if (match && uuid(match[1]) && method === "POST") {
         const result = await supabase.rpc("revoke_core_nexus_delegation", {
           p_delegation_id: match[1]
