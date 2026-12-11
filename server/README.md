@@ -32,6 +32,7 @@ Do not add `SUPABASE_SERVICE_ROLE_KEY` to this API's runtime environment. The fu
 - `POST /api/v1/invitations/{invitationId}/accept`
 - `GET|POST /api/v1/projects/{projectId}/delegations`
 - `POST /api/v1/delegations/{delegationId}/revoke`
+- `GET /api/v1/projects/{projectId}/voice-sessions` (discover the shared active session)
 - `POST /api/v1/voice/sessions`
 - `PUT /api/v1/voice/sessions/{sessionId}/consents`
 
