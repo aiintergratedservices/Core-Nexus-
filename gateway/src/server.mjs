@@ -44,6 +44,8 @@ export function createGatewayServer({
   displayName,
   agent,
   supportedProviders = [],
+  supportedModels = [],
+  agentCapabilities = ["general-assistant"],
   ownerToken,
   pairingCode,
   tokenTtlMs = 60 * 60 * 1000,
@@ -119,8 +121,10 @@ export function createGatewayServer({
           contractVersion: "1.0",
           gatewayId,
           displayName,
-          capabilities: ["provider.invoke"],
+          capabilities: ["agent.invoke", "provider.invoke"],
+          agentCapabilities,
           supportedProviders,
+          supportedModels,
           authMethods: ["owner-approved-pairing"],
           privacy: { providerCredentialsRemainAtGateway: true, privateMemorySharedByDefault: false }
         });
@@ -146,14 +150,20 @@ export function createGatewayServer({
         const connection = [...connections.values()].find((item) => item.connectionId === body.connectionId && item.expiresAt > now() && !item.revokedAt);
         if (!connection) return fail(res, 404, "CONNECTION_NOT_FOUND", "Active paired connection not found.");
         if (!validText(body.projectId, 128) || !validText(body.purpose, 500)) return fail(res, 400, "INVALID_GRANT", "Project and task purpose are required.");
-        if (!Array.isArray(body.allowedProviders) || body.allowedProviders.length === 0 || body.allowedProviders.some((v) => !validText(v, 100))) return fail(res, 400, "INVALID_GRANT", "At least one provider identifier is required.");
-        if (!Array.isArray(body.allowedModels) || body.allowedModels.length === 0 || body.allowedModels.some((v) => !validText(v, 100))) return fail(res, 400, "INVALID_GRANT", "At least one model identifier is required.");
+        const allowedProviders = Array.isArray(body.allowedProviders) ? body.allowedProviders : [];
+        const allowedModels = Array.isArray(body.allowedModels) ? body.allowedModels : [];
+        const allowedCapabilities = Array.isArray(body.allowedCapabilities) ? body.allowedCapabilities : [];
+        if (allowedProviders.some((v) => !validText(v, 100)) || allowedModels.some((v) => !validText(v, 100)) || allowedCapabilities.some((v) => !validText(v, 100))) return fail(res, 400, "INVALID_GRANT", "Grant identifiers must be non-empty strings.");
+        const hasProviderScope = allowedProviders.length > 0 && allowedModels.length > 0;
+        const hasCapabilityScope = allowedCapabilities.length > 0;
+        if (!hasProviderScope && !hasCapabilityScope) return fail(res, 400, "INVALID_GRANT", "Grant at least one agent capability or a provider/model pair.");
+        if ((allowedProviders.length > 0) !== (allowedModels.length > 0)) return fail(res, 400, "INVALID_GRANT", "Provider and model allowlists must be supplied together.");
         const expiresAt = Date.parse(body.expiresAt);
         if (!Number.isFinite(expiresAt) || expiresAt <= now() || expiresAt > now() + 30 * 24 * 60 * 60 * 1000) return fail(res, 400, "INVALID_EXPIRY", "Grant expiry must be within the next 30 days.");
         const grant = {
           grantId: randomUUID(), connectionId: body.connectionId, projectId: body.projectId,
-          purpose: body.purpose, allowedProviders: [...new Set(body.allowedProviders)],
-          allowedModels: [...new Set(body.allowedModels)], expiresAt,
+          purpose: body.purpose, allowedProviders: [...new Set(allowedProviders)],
+          allowedModels: [...new Set(allowedModels)], allowedCapabilities: [...new Set(allowedCapabilities)], expiresAt,
           maxInputChars: Math.min(Math.max(Number(body.maxInputChars) || 4000, 1), 20000),
           maxOutputChars: Math.min(Math.max(Number(body.maxOutputChars) || 12000, 1), 40000),
           maxInvocations: Math.min(Math.max(Number(body.maxInvocations) || 30, 1), 500),
@@ -161,7 +171,7 @@ export function createGatewayServer({
         };
         grants.set(grant.grantId, grant);
         addAudit({ event: "grant.created", grantId: grant.grantId, connectionId: grant.connectionId, projectId: grant.projectId });
-        return json(res, 201, { grantId: grant.grantId, projectId: grant.projectId, purpose: grant.purpose, allowedProviders: grant.allowedProviders, allowedModels: grant.allowedModels, expiresAt: new Date(expiresAt).toISOString() });
+        return json(res, 201, { grantId: grant.grantId, projectId: grant.projectId, purpose: grant.purpose, allowedCapabilities: grant.allowedCapabilities, allowedProviders: grant.allowedProviders, allowedModels: grant.allowedModels, expiresAt: new Date(expiresAt).toISOString() });
       }
 
       const revokeMatch = url.pathname.match(/^\/v1\/grants\/([0-9a-f-]+)\/revoke$/i);
@@ -193,15 +203,19 @@ export function createGatewayServer({
         const body = await readJson(req, maxBodyBytes);
         const sentAt = Date.parse(body.sentAt);
         if (!Number.isFinite(sentAt) || Math.abs(now() - sentAt) > 5 * 60 * 1000) return fail(res, 400, "STALE_REQUEST", "Request timestamp is missing or outside the allowed window.");
+        const hasCapability = validText(body.capability, 100);
+        const hasProviderModel = validText(body.provider, 100) && validText(body.model, 100);
         if (!validText(body.requestId, 128) || !validText(body.grantId, 64) || !validText(body.projectId, 128) ||
-            !validText(body.provider, 100) || !validText(body.model, 100) || !validText(body.purpose, 500) ||
+            !validText(body.purpose, 500) || (!hasCapability && !hasProviderModel) ||
+            ((body.provider !== undefined || body.model !== undefined) && !hasProviderModel) ||
             typeof body.input !== "string" || body.input.length === 0) {
           return fail(res, 400, "INVALID_INVOCATION", "Required invocation fields are missing or invalid.");
         }
         const grant = grants.get(body.grantId);
         if (!grant || grant.connectionId !== connection.connectionId || grant.revokedAt || grant.expiresAt <= now()) return fail(res, 403, "GRANT_INACTIVE", "No active grant authorizes this connection.");
         if (grant.projectId !== body.projectId || grant.purpose !== body.purpose) return fail(res, 403, "SCOPE_DENIED", "Project or task purpose is outside the approved grant.");
-        if (!grant.allowedProviders.includes(body.provider) || !grant.allowedModels.includes(body.model)) return fail(res, 403, "PROVIDER_DENIED", "Provider or model is outside the approved grant.");
+        if (hasCapability && !grant.allowedCapabilities.includes(body.capability)) return fail(res, 403, "CAPABILITY_DENIED", "Agent capability is outside the approved grant.");
+        if (hasProviderModel && (!grant.allowedProviders.includes(body.provider) || !grant.allowedModels.includes(body.model))) return fail(res, 403, "PROVIDER_DENIED", "Provider or model is outside the approved grant.");
         if (body.input.length > grant.maxInputChars) return fail(res, 413, "INPUT_LIMIT", "Input exceeds the approved grant limit.");
         if (grant.invocationCount >= grant.maxInvocations) return fail(res, 429, "GRANT_LIMIT", "Approved invocation limit reached.");
         for (const [key, seenAt] of usedRequests) if (now() - seenAt > 10 * 60 * 1000) usedRequests.delete(key);
@@ -214,17 +228,17 @@ export function createGatewayServer({
         const controller = new AbortController();
         activeInvocations.set(invocationId, { grantId: grant.grantId, connectionId: connection.connectionId, controller });
         req.on("aborted", () => controller.abort());
-        addAudit({ event: "invocation.started", invocationId, grantId: grant.grantId, projectId: grant.projectId, provider: body.provider, model: body.model });
+        addAudit({ event: "invocation.started", invocationId, grantId: grant.grantId, projectId: grant.projectId, capability: body.capability, provider: body.provider, model: body.model });
         try {
           const result = await agent.invoke({
-            invocationId, provider: body.provider, model: body.model, input: body.input,
+            invocationId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, input: body.input,
             purpose: grant.purpose, projectId: grant.projectId, signal: controller.signal
           });
           if (grant.revokedAt || grant.expiresAt <= now() || connection.revokedAt || connection.expiresAt <= now()) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked before the invocation completed.");
           if (typeof result !== "string" || result.length === 0) return fail(res, 502, "AGENT_EMPTY_RESPONSE", "Agent returned no text response.");
           if (result.length > grant.maxOutputChars) return fail(res, 502, "OUTPUT_LIMIT", "Agent response exceeded the approved output limit.");
           addAudit({ event: "invocation.completed", invocationId, grantId: grant.grantId, projectId: grant.projectId, outputChars: result.length });
-          return json(res, 200, { invocationId, gatewayId, provider: body.provider, model: body.model, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
+          return json(res, 200, { invocationId, gatewayId, capability: body.capability ?? null, provider: body.provider ?? null, model: body.model ?? null, status: "completed", output: result, completedAt: new Date(now()).toISOString() });
         } catch {
           if (grant.revokedAt || connection.revokedAt) return fail(res, 403, "GRANT_REVOKED", "Authorization was revoked during the invocation.");
           addAudit({ event: "invocation.failed", invocationId, grantId: grant.grantId, projectId: grant.projectId });
