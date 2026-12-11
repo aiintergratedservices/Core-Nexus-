@@ -128,14 +128,14 @@ SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 SELECT public.revoke_core_nexus_delegation(:'project_owner_revocation') AS project_owner_revoked \gset
 SELECT (SELECT revoked_at IS NOT NULL FROM public.delegations WHERE id = :'project_owner_revocation') AS project_owner_revocation_saved \gset
 \if :project_owner_revocation_saved
-  \echo 'PASS: project owner can revoke another owner's agent delegation in this project'
+  \echo PASS: project owner can revoke an agent grant in this project
 \else
-  \echo 'FAIL: project owner could not revoke another owner's delegation'
+  \echo FAIL: project owner could not revoke another owners delegation
   \quit 1
 \endif
 
 SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
-DO $
+DO $block$
 BEGIN
   BEGIN
     INSERT INTO public.messages(project_id, participant_id, kind, content)
@@ -149,7 +149,7 @@ BEGIN
     RAISE NOTICE 'PASS: revoked delegation blocks subsequent agent contributions';
   END;
 END
-$$;
+$block$;
 
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
 SELECT public.ensure_core_nexus_owner();
