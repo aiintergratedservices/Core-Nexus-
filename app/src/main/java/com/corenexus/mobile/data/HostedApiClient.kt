@@ -64,6 +64,22 @@ data class HostedVoiceSession(
     val endedAt: String? = null
 )
 
+data class HostedAgentTask(
+    val id: String,
+    val projectId: String,
+    val requesterParticipantId: String,
+    val targetParticipantId: String,
+    val purpose: String,
+    val input: String,
+    val status: String,
+    val failureCode: String?,
+    val resultMessageId: String?,
+    val expiresAt: String,
+    val createdAt: String,
+    val claimedAt: String?,
+    val completedAt: String?
+)
+
 data class HostedVoiceConsent(
     val transcription: Boolean,
     val translation: Boolean,
@@ -248,6 +264,93 @@ class HostedApiClient(
         )
     }
 
+    suspend fun listProjectAgentGrants(projectId: String): List<HostedDelegation> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/agent-grants")
+        val array = response.optJSONArray("grants") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val actions = item.optJSONArray("allowed_actions") ?: JSONArray()
+            HostedDelegation(
+                id = item.optString("delegation_id"),
+                participantId = item.optString("subject_participant_id"),
+                purpose = item.optString("purpose"),
+                allowedActions = (0 until actions.length()).mapNotNull { actions.optString(it).takeIf(String::isNotBlank) },
+                expiresAt = item.optString("expires_at"),
+                revokedAt = item.optString("revoked_at").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    suspend fun listAgentTasks(projectId: String): List<HostedAgentTask> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/agent-tasks")
+        val array = response.optJSONArray("tasks") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedAgentTask(
+                id = item.optString("id"),
+                projectId = item.optString("project_id"),
+                requesterParticipantId = item.optString("requester_participant_id"),
+                targetParticipantId = item.optString("target_participant_id"),
+                purpose = item.optString("purpose"),
+                input = item.optString("input"),
+                status = item.optString("status"),
+                failureCode = item.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
+                resultMessageId = item.optString("result_message_id").takeIf { it.isNotBlank() && it != "null" },
+                expiresAt = item.optString("expires_at"),
+                createdAt = item.optString("created_at"),
+                claimedAt = item.optString("claimed_at").takeIf { it.isNotBlank() && it != "null" },
+                completedAt = item.optString("completed_at").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    suspend fun queueAgentTask(
+        projectId: String,
+        requesterParticipantId: String,
+        targetParticipantId: String,
+        purpose: String,
+        input: String
+    ): String {
+        requireUuid(projectId)
+        requireUuid(requesterParticipantId)
+        requireUuid(targetParticipantId)
+        require(purpose.isNotBlank() && purpose.length <= 500)
+        require(input.isNotBlank() && input.length <= 4_000)
+        val response = request(
+            "POST", "/projects/$projectId/agent-tasks",
+            JSONObject()
+                .put("requesterParticipantId", requesterParticipantId)
+                .put("targetParticipantId", targetParticipantId)
+                .put("purpose", purpose.trim())
+                .put("input", input)
+        )
+        return response.getString("taskId")
+    }
+
+    suspend fun claimAgentTask(taskId: String) {
+        requireUuid(taskId)
+        request("POST", "/agent-tasks/$taskId/claim")
+    }
+
+    suspend fun completeAgentTask(taskId: String, output: String) {
+        requireUuid(taskId)
+        require(output.isNotBlank() && output.length <= 100_000)
+        request("POST", "/agent-tasks/$taskId/complete", JSONObject().put("output", output))
+    }
+
+    suspend fun failAgentTask(taskId: String, failureCode: String) {
+        requireUuid(taskId)
+        require(Regex("^[A-Za-z0-9_]{1,64}$").matches(failureCode))
+        request("POST", "/agent-tasks/$taskId/fail", JSONObject().put("failureCode", failureCode))
+    }
+
+    suspend fun cancelAgentTask(taskId: String) {
+        requireUuid(taskId)
+        request("POST", "/agent-tasks/$taskId/cancel")
+    }
+
     suspend fun listVoiceSessions(projectId: String): List<HostedVoiceSession> {
         requireUuid(projectId)
         val response = request("GET", "/projects/$projectId/voice-sessions")
@@ -285,6 +388,7 @@ class HostedApiClient(
             voicePreservingDubbing = item.optBoolean("voice_preserving_dubbing", false)
         )
     }
+
 
     suspend fun updateVoiceConsent(
         sessionId: String,

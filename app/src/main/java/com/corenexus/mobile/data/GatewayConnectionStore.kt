@@ -118,6 +118,29 @@ class GatewayRosterInvoker(context: Context) {
     private val store = GatewayConnectionStore(context)
     private val vault = SecretVault(context)
 
+    suspend fun invokeOne(gatewayId: String, input: String, projectId: String, purpose: String): GatewayContribution {
+        require(gatewayId.isNotBlank())
+        require(input.isNotBlank() && input.length <= 4_000) { "Task input must be between 1 and 4,000 characters." }
+        require(projectId.isNotBlank() && purpose.isNotBlank()) { "Project and approved task purpose are required." }
+        val connection = store.load().firstOrNull {
+            it.gatewayId == gatewayId && it.projectId == projectId && it.purpose == purpose && it.grantId.isNotBlank()
+        } ?: return GatewayContribution(gatewayId, gatewayId, "skipped", "No local owner-approved connection matches this exact task scope.")
+        val token = vault.get(gatewayTokenKey(connection.origin))
+        if (token.isNullOrBlank()) {
+            return GatewayContribution(connection.gatewayId, connection.displayName, "error", "No local encrypted connection token. Reconnect this agent.")
+        }
+        return try {
+            val result = GatewayClient.invoke(
+                connection.origin, token, connection.grantId,
+                projectId, purpose, connection.capability, connection.provider,
+                connection.model, input
+            )
+            GatewayContribution(connection.gatewayId, connection.displayName, "ok", result.output)
+        } catch (error: Exception) {
+            GatewayContribution(connection.gatewayId, connection.displayName, "error", error.message ?: "Agent invocation failed.")
+        }
+    }
+
     suspend fun invokeAll(input: String, projectId: String, purpose: String): List<GatewayContribution> {
         require(input.isNotBlank() && input.length <= 4_000) { "Task input must be between 1 and 4,000 characters." }
         require(projectId.isNotBlank() && purpose.isNotBlank()) { "Project and approved task purpose are required." }

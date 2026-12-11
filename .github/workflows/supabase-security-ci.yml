@@ -65,3 +65,5 @@ jobs:
           done
       - name: Run tenant isolation and delegation tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/rls_multi_owner.sql
+      - name: Run cross-owner agent task queue tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/agent_task_queue.sql

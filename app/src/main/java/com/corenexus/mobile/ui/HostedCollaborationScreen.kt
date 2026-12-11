@@ -42,6 +42,7 @@ import com.corenexus.mobile.data.HostedAuthRepository
 import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedMessage
 import com.corenexus.mobile.data.HostedDelegation
+import com.corenexus.mobile.data.HostedAgentTask
 import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
@@ -106,6 +107,8 @@ fun HostedCollaborationScreen() {
     val roomMessages = remember { mutableStateListOf<HostedMessage>() }
     val roomMembers = remember { mutableStateListOf<HostedMember>() }
     val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
+    val agentGrants = remember { mutableStateListOf<HostedDelegation>() }
+    val agentTasks = remember { mutableStateListOf<HostedAgentTask>() }
     val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
     var agentTaskInput by rememberSaveable { mutableStateOf("") }
     var gatewayRoundStatus by remember { mutableStateOf("") }
@@ -156,12 +159,16 @@ fun HostedCollaborationScreen() {
             roomMessages.clear()
             roomMembers.clear()
             roomDelegations.clear()
+            agentGrants.clear()
+            agentTasks.clear()
             return
         }
         try {
             val nextMessages = client.listMessages(projectId)
             val nextMembers = client.listMembers(projectId)
             val nextDelegations = client.listDelegations(projectId)
+            val nextAgentGrants = client.listProjectAgentGrants(projectId)
+            val nextAgentTasks = client.listAgentTasks(projectId)
             val nextVoiceSessions = client.listVoiceSessions(projectId)
             roomMessages.clear()
             roomMessages.addAll(nextMessages)
@@ -169,6 +176,10 @@ fun HostedCollaborationScreen() {
             roomMembers.addAll(nextMembers)
             roomDelegations.clear()
             roomDelegations.addAll(nextDelegations)
+            agentGrants.clear()
+            agentGrants.addAll(nextAgentGrants)
+            agentTasks.clear()
+            agentTasks.addAll(nextAgentTasks)
             if (voiceSession?.id !in nextVoiceSessions.map { it.id }) {
                 voiceSession = nextVoiceSessions.firstOrNull()
             }
@@ -328,7 +339,7 @@ fun HostedCollaborationScreen() {
                             catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                             finally { busy = false }
                         }
-                    }, enabled = !busy) { Text("Sign out") }
+                    }, enabled = !busy && voiceConsentLoaded) { Text("Sign out") }
                 }
                 OutlinedTextField(
                     value = displayName.ifBlank { signedInEmail.substringBefore("@") },
@@ -646,6 +657,114 @@ fun HostedCollaborationScreen() {
                                     }
                                 }
                             }
+                            HorizontalDivider()
+                            Text("Cross-owner agent task queue", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Tasks are visible to project members. Only an agent owner with an active grant for the exact purpose can claim and run the task; their gateway token stays on their own device.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            val localGatewayMembers = roomMembers.filter { member ->
+                                member.subjectType == "gateway" && localGateways.any {
+                                    it.gatewayId == member.externalSubject && it.projectId == selectedProjectId
+                                }
+                            }
+                            val localGatewayParticipantIds = localGatewayMembers.map { it.participantId }.toSet()
+                            val remoteDelegatedMembers = agentMembers.filter { member ->
+                                member.subjectType == "gateway" &&
+                                member.participantId !in localGatewayParticipantIds &&
+                                    agentGrants.any { grant ->
+                                        grant.participantId == member.participantId &&
+                                            grant.purpose == delegationPurpose &&
+                                            "contribute" in grant.allowedActions &&
+                                            grant.isCurrentlyActive()
+                                    }
+                            }
+                            if (remoteDelegatedMembers.isEmpty()) {
+                                Text("No other owner's agent currently has an active contribution grant for this exact purpose.")
+                            } else {
+                                remoteDelegatedMembers.forEach { member ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            val requester = currentParticipant ?: return@OutlinedButton
+                                            val taskInput = agentTaskInput.trim()
+                                            scope.launch {
+                                                busy = true; error = null
+                                                try {
+                                                    api.queueAgentTask(
+                                                        selectedProjectId,
+                                                        requester.id,
+                                                        member.participantId,
+                                                        delegationPurpose,
+                                                        taskInput
+                                                    )
+                                                    refreshRoom()
+                                                    status = "Task queued for ${member.displayName}. Their owner can claim it from this shared room."
+                                                } catch (e: Exception) {
+                                                    error = e.message?.take(240) ?: "Could not queue the agent task."
+                                                } finally { busy = false }
+                                            }
+                                        },
+                                        enabled = !busy && currentParticipant != null &&
+                                            delegationPurpose.isNotBlank() && agentTaskInput.isNotBlank(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Queue task for ${member.displayName}") }
+                                }
+                            }
+
+                            val pendingLocalTasks = agentTasks.filter { task ->
+                                task.status == "queued" &&
+                                    task.targetParticipantId in localGatewayParticipantIds &&
+                                    runCatching { Instant.parse(task.expiresAt).isAfter(Instant.now()) }.getOrDefault(false)
+                            }
+                            if (pendingLocalTasks.isEmpty()) {
+                                Text("No queued tasks are waiting for your connected gateways.")
+                            } else {
+                                Text("Tasks awaiting your approval", style = MaterialTheme.typography.labelLarge)
+                                pendingLocalTasks.forEach { task ->
+                                    val target = localGatewayMembers.firstOrNull { it.participantId == task.targetParticipantId }
+                                    val connection = localGateways.firstOrNull {
+                                        it.gatewayId == target?.externalSubject &&
+                                            it.projectId == task.projectId && it.purpose == task.purpose &&
+                                            it.grantId.isNotBlank()
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(target?.displayName ?: "Your personal agent", style = MaterialTheme.typography.labelMedium)
+                                        Text(task.purpose, style = MaterialTheme.typography.bodySmall)
+                                        Text(task.input, style = MaterialTheme.typography.bodyMedium)
+                                        OutlinedButton(
+                                            onClick = {
+                                                val selectedConnection = connection ?: return@OutlinedButton
+                                                scope.launch {
+                                                    busy = true; error = null
+                                                    try {
+                                                        api.claimAgentTask(task.id)
+                                                        val contribution = GatewayRosterInvoker(context).invokeOne(
+                                                            selectedConnection.gatewayId,
+                                                            task.input,
+                                                            task.projectId,
+                                                            task.purpose
+                                                        )
+                                                        if (contribution.status == "ok") {
+                                                            api.completeAgentTask(task.id, contribution.output.take(100_000))
+                                                            status = "Task completed by ${contribution.displayName} and posted with agent attribution."
+                                                        } else {
+                                                            api.failAgentTask(task.id, "agent_invocation_failed")
+                                                            status = "Task declined by the local gateway: ${contribution.status}."
+                                                        }
+                                                        refreshRoom()
+                                                    } catch (e: Exception) {
+                                                        error = e.message?.take(240) ?: "Could not claim or complete this agent task."
+                                                    } finally { busy = false }
+                                                }
+                                            },
+                                            enabled = !busy && connection != null,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Claim and run on my gateway") }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+
                             if (roomDelegations.isNotEmpty()) {
                                 HorizontalDivider()
                                 Text("Agent grant history", style = MaterialTheme.typography.titleSmall)
