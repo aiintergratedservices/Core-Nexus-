@@ -19,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +104,12 @@ fun HostedCollaborationScreen() {
     val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
     var agentTaskInput by rememberSaveable { mutableStateOf("") }
     var gatewayRoundStatus by remember { mutableStateOf("") }
+    var voiceSession by remember { mutableStateOf<com.corenexus.mobile.data.HostedVoiceSession?>(null) }
+    var voiceTranscription by rememberSaveable { mutableStateOf(false) }
+    var voiceTranslation by rememberSaveable { mutableStateOf(true) }
+    var voiceSynthesis by rememberSaveable { mutableStateOf(false) }
+    var voiceDubbing by rememberSaveable { mutableStateOf(false) }
+    var voiceConsentStatus by remember { mutableStateOf("") }
     var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
     var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
@@ -163,6 +170,12 @@ fun HostedCollaborationScreen() {
     LaunchedEffect(signedIn, api) {
         if (signedIn && api != null) refreshData()
     }
+    LaunchedEffect(selectedProjectId) {
+        voiceSession = null
+        voiceConsentStatus = ""
+        voiceDubbing = false
+    }
+
     LaunchedEffect(selectedProjectId, api, signedIn) {
         if (signedIn && api != null && selectedProjectId.isNotBlank()) {
             refreshRoom()
@@ -622,6 +635,81 @@ fun HostedCollaborationScreen() {
                                     HorizontalDivider()
                                 }
                             }
+                            HorizontalDivider()
+                            Text("Multilingual voice and translation consent", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Each participant records their own permissions. These settings are stored for the hosted session; this alpha does not transmit microphone or camera media.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (voiceSession == null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true; error = null
+                                            try {
+                                                voiceSession = api.createVoiceSession(selectedProjectId)
+                                                voiceConsentStatus = "Voice session created. Review each permission and save your consent."
+                                            } catch (e: Exception) {
+                                                error = e.message?.take(240) ?: "Could not create voice session."
+                                            } finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy && currentParticipant != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Create hosted voice session") }
+                            } else {
+                                Text("Session ID: ${voiceSession?.id}", style = MaterialTheme.typography.labelSmall)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Transcription", modifier = Modifier.weight(1f))
+                                    Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Automatic translation", modifier = Modifier.weight(1f))
+                                    Switch(checked = voiceTranslation, onCheckedChange = { voiceTranslation = it }, enabled = !busy)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Speech synthesis", modifier = Modifier.weight(1f))
+                                    Switch(checked = voiceSynthesis, onCheckedChange = {
+                                        voiceSynthesis = it
+                                        if (!it) voiceDubbing = false
+                                    }, enabled = !busy)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Voice-preserving translated dubbing", modifier = Modifier.weight(1f))
+                                    Switch(
+                                        checked = voiceDubbing,
+                                        onCheckedChange = { voiceDubbing = it },
+                                        enabled = !busy && voiceSynthesis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val participant = currentParticipant ?: return@Button
+                                        scope.launch {
+                                            busy = true; error = null
+                                            try {
+                                                api.updateVoiceConsent(
+                                                    voiceSession!!.id,
+                                                    participant.id,
+                                                    voiceTranscription,
+                                                    voiceTranslation,
+                                                    voiceSynthesis,
+                                                    voiceDubbing
+                                                )
+                                                voiceConsentStatus = "Your consent choices were saved for this session."
+                                            } catch (e: Exception) {
+                                                error = e.message?.take(240) ?: "Could not save voice consent."
+                                            } finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy && currentParticipant != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Save my voice consent") }
+                            }
+                            if (voiceConsentStatus.isNotBlank()) {
+                                Text(voiceConsentStatus, style = MaterialTheme.typography.bodySmall)
+                            }
+
                             Button(
                                 onClick = {
                                     val participant = currentParticipant
