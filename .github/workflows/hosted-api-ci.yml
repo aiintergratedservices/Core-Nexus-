@@ -1,0 +1,38 @@
+name: Hosted Collective API CI
+on:
+  push:
+    branches: [ "main", "feat/hosted-collective-api-v1" ]
+    paths:
+      - "api/**"
+      - "server/**"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/hosted-api-ci.yml"
+  pull_request:
+    paths:
+      - "api/**"
+      - "server/**"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/hosted-api-ci.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nexus-hosted-api-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install API dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check API and Vercel function
+        run: npm run typecheck:api
+      - name: Run API security and validation tests
+        run: npm run test:api

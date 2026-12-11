@@ -1,0 +1,47 @@
+# Hosted Collective API
+
+This is the first stateless HTTP API layer for the hosted Collective. It is designed for Vercel Node.js Functions and Supabase Auth/Postgres.
+
+## Runtime and trust boundaries
+
+- Vercel hosts the request/response API as Node.js Functions.
+- Supabase Auth verifies the caller's bearer JWT.
+- Every database request uses the Supabase public anon key plus the caller's JWT. PostgreSQL RLS applies the authenticated owner's scope.
+- The service-role key is deliberately not used by this API and must never be shipped to Android or browser clients.
+- No project messages, invitations, agent memory, or credentials are stored in Vercel process memory.
+- The API returns sanitized permission errors and never forwards raw database errors to clients.
+
+## Environment
+
+Configure these in Vercel only after connecting a development Supabase project:
+
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+
+Do not add `SUPABASE_SERVICE_ROLE_KEY` to this API's runtime environment. The function does not need it.
+
+## Initial endpoints
+
+- `GET /api/v1/health`
+- `GET|POST /api/v1/projects`
+- `GET|POST /api/v1/projects/{projectId}/messages`
+- `GET /api/v1/projects/{projectId}/members`
+- `DELETE /api/v1/projects/{projectId}/members/{participantId}`
+- `GET|POST /api/v1/projects/{projectId}/invitations`
+- `POST /api/v1/invitations/{invitationId}/accept`
+- `GET|POST /api/v1/projects/{projectId}/delegations`
+- `POST /api/v1/delegations/{delegationId}/revoke`
+- `POST /api/v1/voice/sessions`
+- `PUT /api/v1/voice/sessions/{sessionId}/consents`
+
+The API validates input, but authorization is enforced by Supabase Auth and the RLS migration. Direct gateway pairing remains a client-to-owner-gateway flow; this API does not proxy or store gateway bearer tokens.
+
+## Local checks
+
+```sh
+npm install
+npm run typecheck:api
+npm run test:api
+```
+
+Deploy only after linking a non-production Vercel project and a non-production Supabase project, configuring the two public environment variables, and verifying the RLS migrations there. No live deployment is performed by this repository change.
