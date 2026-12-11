@@ -190,3 +190,36 @@ test("revocation suppresses the result of an invocation already in progress", as
   assert.equal(response.status, 403);
   assert.equal(JSON.stringify(await response.json()).includes("This answer must never be returned."), false);
 });
+
+test("rejects an invalid pairing code before a connection exists", async (t) => {
+  const gateway = createGatewayServer({
+    displayName: "Pairing Test Agent",
+    agent: { invoke: async () => "unused" },
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => gateway.close());
+  const response = await fetch(`http://127.0.0.1:${gateway.server.address().port}/v1/pairing/exchange`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pairingCode: "incorrect-pairing-code" })
+  });
+  assert.equal(response.status, 401);
+});
+
+test("owner can revoke a paired connection", async (t) => {
+  const { request, paired } = await fixture(t);
+  const response = await request(`/v1/connections/${paired.connectionId}/revoke`, { method: "POST", token: OWNER });
+  assert.equal(response.status, 200);
+  const attempt = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(), grantId: "00000000-0000-4000-8000-000000000000",
+      projectId: "project-123", purpose: "Review the selected design brief",
+      provider: "kortana-local", model: "agent-v1", input: "This must not run."
+    }
+  });
+  assert.equal(attempt.status, 401);
+});
