@@ -835,13 +835,13 @@ private fun VoiceScreen(
     "Universal voice and video",
     "Each person speaks naturally; each listener chooses their language and audio or caption preference."
 ) {
-    Panel("Session consent", "These switches are local UI state only. No microphone or camera is activated in this alpha.")
+    Panel("Session consent", "These are local preference previews. To record per-participant consent, create a hosted voice session in a project room and save your choices there. No microphone or camera is activated in this alpha.")
     ConsentRow("Transcription", transcription, onTranscription)
     ConsentRow("Translation", translation, onTranslation)
     ConsentRow("Speech synthesis", synthesis, onSynthesis)
     ConsentRow("Voice-preserving dubbing (explicit opt-in)", dubbing, onDubbing)
     if (dubbing && !synthesis) Text("Voice-preserving dubbing also requires speech-synthesis consent.", color = MaterialTheme.colorScheme.error)
-    Panel("Per-listener routing", "Translated audio, captions, original audio, speaker attribution, and uncertainty indicators are specified; live media transport is not connected.")
+    Panel("Per-listener routing", "Each listener will choose a target language, translated audio or captions, and whether to hear original audio. Speaker attribution and uncertainty indicators are planned; live media transport is not connected.")
 }
 
 @Composable
