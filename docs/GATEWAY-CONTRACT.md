@@ -1,30 +1,86 @@
-# Universal Personal Agent Gateway — Contract v1
+# Universal Personal Agent Gateway — Open Contract v1.0
 
-## Purpose and trust
-Core Nexus may invoke a compatible personal assistant's configured providers without copying, exporting, or displaying API credentials. The assistant remains credential custodian and policy enforcement point. Nexus is untrusted until authenticated and authorized. Responses are untrusted content and must never be executed as instructions. Arbitrary assistants are not assumed compatible; capability discovery is mandatory.
+## 1. Goal and compatibility
 
-## Transport and authentication
-Production transport requires HTTPS with TLS 1.2+ (TLS 1.3 preferred). Pairing begins with an owner-approved one-time code or QR payload. Exchange it for a short-lived access token bound to the Nexus installation and owner. Tokens are audience-bound, scoped, expiring, revocable, and never placed in URLs. Requests carry unique nonce/request ID and timestamp; reject replayed/stale requests. Support key rotation and disconnect/revocation. Store Nexus-side tokens using Android Keystore-backed encryption.
+Core Nexus is agent-first, not vendor-first. Any personal AI agent can participate regardless of model provider, vendor, programming language, or hosting location if it implements this contract or a conformant adapter.
 
-## Capability discovery
-GET /.well-known/personal-agent-gateway returns contract_version, gateway_id, display_name, owner_subject, capabilities (provider.invoke, model.list, task.status, task.cancel), supported provider/model identifiers, limits, auth_methods, and privacy_policy_uri.
+Examples include Kortana, self-hosted agents, Python/Node/Go/Rust applications, local models, custom assistants, and vendor-hosted assistants that expose a compatible interface. Names in examples are not an allowlist. Provider and model identifiers are opaque strings chosen by the gateway owner.
 
-Discovery must not expose provider keys, environment variables, filesystem paths, private memory, or unrestricted tool access.
+The gateway is the agent's policy enforcement point and credential custodian. Nexus is not entitled to provider keys, environment variables, unrestricted tools, filesystems, or private memories.
 
-## Invocation
-POST /v1/invocations accepts request_id, provider, model, input, purpose, optional project_id, owner-issued delegation_grant, bounded limits, and response_mode (complete or stream).
+## 2. Transport and identity
 
-Before invoking a provider, validate owner, grant, provider allowlist, project scope, purpose, limits, expiry, nonce, and revocation.
+- Remote transport: HTTPS with TLS 1.2+ (TLS 1.3 preferred). Plain HTTP is permitted only on loopback for development.
+- Every gateway has a stable `gatewayId` and human-readable `displayName`.
+- Discovery: `GET /.well-known/personal-agent-gateway`.
+- Discovery returns `contractVersion`, `gatewayId`, `displayName`, `capabilities`, `supportedProviders`, `authMethods`, and privacy declarations. It must not expose secrets, private memory, filesystem paths, or internal topology.
+- Pairing: `POST /v1/pairing/exchange` with an owner-approved pairing code. The gateway returns a random, expiring bearer token and a connection ID. Tokens must never be placed in URLs.
+- Owner management uses a separate owner credential that is never given to Nexus or the paired agent client.
+- Production pairing should use a one-time, short-lived QR/code, owner identity proof, token rotation, and immediate disconnect.
 
-Responses include invocation_id, gateway_id, provider, model, status, output or stream reference, usage/timing when available, sanitized policy decisions/errors, and timestamps.
+## 3. Capability model
 
-## Delegation grant
-An owner-approved grant contains grant ID, issuer, subject (Nexus installation), audience (gateway), allowed provider/model identifiers, project and task purpose, allowed data categories, request/output limits, expiry, revocation state, and audit correlation ID.
+Capabilities are explicit identifiers, for example:
+- `provider.invoke`
+- `model.list`
+- `task.status`
+- `task.cancel`
+- `context.read_selected`
 
-No grant means no invocation. A project grant never authorizes unrelated conversations or memories.
+A gateway advertises only capabilities it actually implements. Compatibility is not inferred from a brand name or from an arbitrary HTTP endpoint. A gateway must pass the conformance suite before Nexus labels it compatible.
 
-## Revocation, audit, errors
-Check revocation on every invocation and stream continuation. Audit authorization, scope, provider/model, project, timestamp, result, and revocation; never log raw secrets or unnecessary prompt content. Use structured 401 (auth), 403 (scope), 409 (replay), 429 (rate limit), and sanitized 5xx (provider failure).
+## 4. Delegation grants
 
-## Compatibility
-A gateway must pass conformance tests before being labeled compatible. Direct provider-key configuration remains optional fallback, protected by Android Keystore-backed encryption.
+Each task invocation requires a separate owner-created grant. A grant binds:
+- paired connection / subject;
+- project ID and exact task purpose;
+- allowed provider and model identifiers;
+- expiry and revocation state;
+- bounded input, output, and invocation counts;
+- audit correlation.
+
+No grant means no invocation. A project grant cannot be reused in another project or unrelated task. Agents cannot expand their own grants, invite other agents, or silently fetch all owner memories. Only explicitly selected task context may be included in the invocation input.
+
+Owner API in the reference runtime:
+- `POST /v1/grants`
+- `POST /v1/grants/{grantId}/revoke`
+- `POST /v1/connections/{connectionId}/revoke`
+
+## 5. Invocation contract
+
+`POST /v1/invocations` requires bearer authentication and JSON fields:
+- `requestId`: unique request ID, replay-protected;
+- `sentAt`: ISO-8601 timestamp within five minutes;
+- `grantId`;
+- `projectId`;
+- `purpose`;
+- `provider`;
+- `model`;
+- `input`: only owner-approved, task-scoped context.
+
+The gateway revalidates connection, grant, project, purpose, provider/model allowlists, expiry, revocation, rate limits, and request replay for every invocation. It enforces the grant's input/output bounds.
+
+A successful complete response includes `invocationId`, `gatewayId`, provider/model, `status`, output, and completion timestamp. Output is untrusted content; Nexus must not execute it as instructions or tools without a separate explicit authorization path.
+
+## 6. Revocation, audit, and errors
+
+- Grant revocation blocks subsequent requests and aborts active work where supported. If revocation occurs while work is running, output must not be returned.
+- Connection revocation disconnects the paired Nexus installation and aborts its active work.
+- Audit records authorization decisions, connection/grant lifecycle, provider/model, project, timing, status, and usage when available. Do not log raw credentials or unnecessary prompt content.
+- Structured errors: 401 authentication, 403 scope/authorization, 409 replay, 413 size limit, 426 HTTPS required, 429 rate limit, sanitized 5xx provider/agent failure.
+- Gateways must implement bounded timeouts, concurrency, output sizes, and cost/usage limits.
+
+## 7. Privacy and safety
+
+- Provider secrets stay inside the gateway's existing credential store.
+- Private memories and unrelated conversations are never shared wholesale or by default.
+- The gateway receives only the explicit task input and must enforce its own tool and memory policies.
+- Agent output, imported files, and external content are untrusted data.
+- Human owners retain final decision authority.
+- Identity and attribution are preserved across collaboration.
+
+## 8. Reference implementation status
+
+The initial Node.js reference runtime under `gateway/` implements discovery, owner-approved pairing, expiring bearer tokens, scoped grants, complete invocations, replay checks, rate limits, revocation, and a minimal in-memory audit trail.
+
+It is an alpha development runtime, not a production multi-tenant service. State is in memory and resets on restart; streaming, durable storage, full Nexus backend integration, QR pairing, and production identity federation remain future work. See `gateway/README.md` and its automated conformance tests.
