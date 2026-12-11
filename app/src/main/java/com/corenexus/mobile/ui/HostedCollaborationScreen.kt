@@ -170,9 +170,12 @@ fun HostedCollaborationScreen() {
     LaunchedEffect(signedIn, api) {
         if (signedIn && api != null) refreshData()
     }
-    LaunchedEffect(selectedProjectId) {
+    LaunchedEffect(selectedProjectId, signedIn) {
         voiceSession = null
         voiceConsentStatus = ""
+        voiceTranscription = false
+        voiceTranslation = true
+        voiceSynthesis = false
         voiceDubbing = false
     }
 
