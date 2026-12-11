@@ -52,9 +52,7 @@ jobs:
           $$;
           CREATE FUNCTION auth.jwt() RETURNS jsonb
           LANGUAGE sql STABLE
-          AS $
-            SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
-          $;
+          AS 'SELECT COALESCE(NULLIF(current_setting(''request.jwt.claims'', true), '''')::jsonb, ''{}''::jsonb)';
           GRANT USAGE ON SCHEMA auth TO authenticated;
           GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
           GRANT EXECUTE ON FUNCTION auth.jwt() TO authenticated;
