@@ -160,12 +160,12 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       }
 
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/gateway-participants$/i);
-      if (match && uuid(match[1]) && method === "POST") {
+      if (gatewayMatch && uuid(gatewayMatch[1]) && method === "POST") {
         if (!boundedText(body.gatewayId, 256) || !boundedText(body.displayName, 120)) {
           return invalid(res, "A gateway ID and display name are required.");
         }
         const result = await supabase.rpc("register_core_nexus_gateway_participant", {
-          p_project_id: match[1],
+          p_project_id: gatewayMatch[1],
           p_gateway_id: body.gatewayId.trim(),
           p_display_name: body.displayName.trim()
         });
