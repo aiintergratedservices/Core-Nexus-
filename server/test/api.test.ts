@@ -70,7 +70,7 @@ test("health is public and reports no infrastructure details", async () => {
   assert.equal(state.headers["Cache-Control"], "no-store");
 });
 
-test("only the project owner can register an existing local gateway as a room participant", async () => {
+test("a project member can register their existing local gateway as a room participant", async () => {
   const calls: string[] = [];
   const handler = createApiHandler({
     env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
