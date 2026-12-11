@@ -90,6 +90,7 @@ export function createGatewayServer({
     const envelope = JSON.stringify({ version: 1, iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), ciphertext: ciphertext.toString("base64") });
     const directory = dirname(stateFile);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
+    chmodSync(directory, 0o700);
     const temporary = stateFile + ".tmp-" + process.pid;
     writeFileSync(temporary, envelope, { mode: 0o600 });
     chmodSync(temporary, 0o600);
