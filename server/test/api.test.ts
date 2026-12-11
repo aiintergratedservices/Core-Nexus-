@@ -255,3 +255,39 @@ test("API client forwards only the user's JWT and the public anon key", async ()
   assert.equal(received.options.global.headers.Authorization, "Bearer user-jwt");
   assert.equal(received.key === "must-not-be-used", false);
 });
+
+test("GET /me bootstraps and returns the authenticated human participant", async () => {
+  const calls: string[] = [];
+  const participant = {
+    id: "33333333-3333-4333-8333-333333333333",
+    display_name: "Owner A",
+    subject_type: "human"
+  };
+  const query: any = {
+    select(columns: string) { calls.push("select:" + columns); return this; },
+    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return this; },
+    single: async () => ({ data: participant, error: null })
+  };
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push("rpc:" + name);
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "ensure_core_nexus_participant") {
+          assert.equal(args?.p_display_name, null);
+          return { data: participant.id, error: null };
+        }
+        throw new Error("Unexpected RPC");
+      },
+      from: (table: string) => { assert.equal(table, "participants"); return query; }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/me", { authorization: "Bearer user-jwt" }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { participant });
+  assert.ok(calls.includes("rpc:ensure_core_nexus_participant"));
+  assert.ok(calls.includes("eq:id:" + participant.id));
+});
