@@ -16,7 +16,7 @@ This reference server supplies those routes. A non-Node agent can implement the 
 ## Security model
 
 - The agent remains the provider-credential custodian. Nexus never receives provider API keys.
-- Pairing requires an owner-held pairing code. The exchanged bearer token is random, expires, and is stored hashed in gateway memory.
+- Pairing requires an owner-held one-time pairing code. The exchanged bearer token is random, expires, and is stored hashed. By default state is in memory; configure the encrypted state file and key below to preserve pairing/grants across restarts.
 - Every invocation requires a separate owner-created grant bound to one paired Nexus connection, project, exact purpose, agent-capability or provider/model allowlists, expiry, and bounded input/output/invocation limits.
 - Request timestamps must be within five minutes; request IDs are replay-protected.
 - Grant and connection revocation abort active work where the adapter honors AbortSignal and suppresses output if authorization was revoked while work was running.
@@ -35,13 +35,15 @@ Requires Node.js 20 or newer. No third-party npm packages are required.
 export NEXUS_OWNER_TOKEN="$(openssl rand -hex 32)"
 export NEXUS_PAIRING_CODE="$(openssl rand -hex 16)"
 export NEXUS_AGENT_ADAPTER="$PWD/gateway/examples/basic-agent.mjs"
+export NEXUS_STATE_FILE="$HOME/.local/share/core-nexus-gateway/state.enc"
+export NEXUS_STATE_KEY="$(openssl rand -hex 32)"
 export NEXUS_GATEWAY_NAME="Example Personal Agent"
 export NEXUS_AGENT_CAPABILITIES="general-assistant,research,coding"
 export NEXUS_SUPPORTED_PROVIDERS="local-echo"
 node gateway/src/cli.mjs
 ```
 
-The included example accepts native capability `general-assistant` without a provider/model name, plus optional provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing; restart with a newly generated code to pair another installation.
+The included example accepts native capability `general-assistant` without a provider/model name, plus optional provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing. Keep the same state key to preserve existing connections/grants across restarts; to pair a new installation, create a new state file and pairing code or use a future owner-managed pairing-rotation workflow. Store the state key securely and separately from the encrypted state file.
 
 The launcher binds to `127.0.0.1:8787` by default. For remote access, expose it only through a properly configured HTTPS reverse proxy or private network. Do not expose the development pairing code or owner token in logs, URLs, source control, or client-side code.
 
@@ -102,7 +104,7 @@ curl -X POST https://YOUR-GATEWAY/v1/connections/CONNECTION_ID/revoke -H "Author
 ## Current alpha limitations — read before deployment
 
 This reference runtime is a working protocol/dev server, **not a production-ready public service yet**:
-- Pairing tokens, grants, replay records, rate counters, and audit events are in memory. Restarting the process invalidates them. A durable encrypted store and migrations are required for production.
+- Without `NEXUS_STATE_FILE` and `NEXUS_STATE_KEY`, pairing tokens, grants, replay records, rate counters, and audit events are in memory and reset on restart. With both configured, the runtime encrypts state using AES-256-GCM, writes atomically with owner-only file permissions, and fails closed if decryption fails. This is single-process file persistence, not a multi-node database or production backup strategy.
 - The initial runtime supports complete text responses, not streaming, tool delegation, media, or remote task cancellation.
 - The Android app can discover, pair, create a grant, and invoke a gateway directly. Hosted Nexus broker integration and automatic agent participation in shared multi-user rooms are still pending.
 - Pairing uses a configured owner code; production needs short-lived, one-time QR pairing, owner identity proof, and key rotation UX.
@@ -119,4 +121,4 @@ cd gateway
 npm test
 ```
 
-The tests cover public discovery, native agent-capability invocation without a provider brand, provider/model routing, explicit pairing, project and provider/model scope denial, replay rejection, stale timestamps, and owner revocation. CI runs them on Node.js 22.
+The tests cover public discovery, native agent-capability invocation without a provider brand, provider/model routing, explicit pairing, project and provider/model scope denial, replay rejection, stale timestamps, owner revocation, and encrypted persistence across process restart. CI runs them on Node.js 22.
