@@ -350,7 +350,9 @@ CREATE POLICY delegations_insert_subject_owner ON public.delegations
   WITH CHECK (owner_id = nexus_private.current_owner_id()
     AND EXISTS (SELECT 1 FROM public.participants pt
       WHERE pt.id = subject_participant_id AND pt.owner_id = nexus_private.current_owner_id())
-    AND nexus_private.is_project_member(project_id));
+    AND nexus_private.is_project_member(project_id)
+    AND expires_at > now()
+    AND allowed_actions <@ ARRAY['read_selected_context','contribute','critique','invoke_provider']::text[]);
 DROP POLICY IF EXISTS delegations_update_subject_owner ON public.delegations;
 CREATE POLICY delegations_update_subject_owner ON public.delegations
   FOR UPDATE TO authenticated
@@ -390,12 +392,6 @@ DROP POLICY IF EXISTS gateway_invocations_select_authorized ON public.gateway_in
 CREATE POLICY gateway_invocations_select_authorized ON public.gateway_invocations
   FOR SELECT TO authenticated
   USING (nexus_private.can_view_gateway_invocation(id));
-DROP POLICY IF EXISTS gateway_invocations_insert_owner ON public.gateway_invocations;
-CREATE POLICY gateway_invocations_insert_owner ON public.gateway_invocations
-  FOR INSERT TO authenticated
-  WITH CHECK (EXISTS (SELECT 1 FROM public.gateways g
-    WHERE g.id = gateway_id AND g.owner_id = nexus_private.current_owner_id()));
-
 DROP POLICY IF EXISTS voice_sessions_select_member ON public.voice_sessions;
 CREATE POLICY voice_sessions_select_member ON public.voice_sessions
   FOR SELECT TO authenticated
@@ -408,8 +404,10 @@ CREATE POLICY voice_sessions_insert_member ON public.voice_sessions
 DROP POLICY IF EXISTS voice_sessions_update_creator ON public.voice_sessions;
 CREATE POLICY voice_sessions_update_creator ON public.voice_sessions
   FOR UPDATE TO authenticated
-  USING (created_by = nexus_private.current_owner_id())
-  WITH CHECK (created_by = nexus_private.current_owner_id());
+  USING (created_by = nexus_private.current_owner_id()
+    AND nexus_private.is_project_member(project_id))
+  WITH CHECK (created_by = nexus_private.current_owner_id()
+    AND nexus_private.is_project_member(project_id));
 
 DROP POLICY IF EXISTS voice_consents_select_session_member ON public.voice_consents;
 CREATE POLICY voice_consents_select_session_member ON public.voice_consents
@@ -426,18 +424,16 @@ CREATE POLICY voice_consents_insert_participant_owner ON public.voice_consents
 DROP POLICY IF EXISTS voice_consents_update_participant_owner ON public.voice_consents;
 CREATE POLICY voice_consents_update_participant_owner ON public.voice_consents
   FOR UPDATE TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.participants pt
-    WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.participants pt
-    WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()));
+  USING (nexus_private.is_voice_session_member(session_id)
+    AND EXISTS (SELECT 1 FROM public.participants pt
+      WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()))
+  WITH CHECK (nexus_private.is_voice_session_member(session_id)
+    AND EXISTS (SELECT 1 FROM public.participants pt
+      WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()));
 
 DROP POLICY IF EXISTS audit_events_select_owner ON public.audit_events;
 CREATE POLICY audit_events_select_owner ON public.audit_events
   FOR SELECT TO authenticated USING (owner_id = nexus_private.current_owner_id());
-DROP POLICY IF EXISTS audit_events_insert_owner ON public.audit_events;
-CREATE POLICY audit_events_insert_owner ON public.audit_events
-  FOR INSERT TO authenticated WITH CHECK (owner_id = nexus_private.current_owner_id());
-
 GRANT EXECUTE ON FUNCTION nexus_private.current_owner_id() TO authenticated;
 GRANT EXECUTE ON FUNCTION nexus_private.is_project_owner(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION nexus_private.is_project_member(UUID) TO authenticated;
@@ -456,7 +452,7 @@ GRANT SELECT, INSERT, UPDATE ON public.project_invitations TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.delegations TO authenticated;
 GRANT SELECT, INSERT ON public.messages TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.gateways TO authenticated;
-GRANT SELECT, INSERT ON public.gateway_invocations TO authenticated;
+GRANT SELECT ON public.gateway_invocations TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.voice_sessions TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.voice_consents TO authenticated;
-GRANT SELECT, INSERT ON public.audit_events TO authenticated;
+GRANT SELECT ON public.audit_events TO authenticated;
