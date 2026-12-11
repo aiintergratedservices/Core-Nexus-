@@ -328,10 +328,10 @@ fun HostedCollaborationScreen() {
                         catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                         finally { busy = false }
                     }
-                }, enabled = !busy) { Text("Sign out") }
+                }, enabled = !busy && voiceConsentLoaded) { Text("Sign out") }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { scope.launch { refreshData() } }, enabled = !busy) { Text("Refresh") }
+                    Button(onClick = { scope.launch { refreshData() } }, enabled = !busy && voiceConsentLoaded) { Text("Refresh") }
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true
@@ -339,7 +339,7 @@ fun HostedCollaborationScreen() {
                             catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                             finally { busy = false }
                         }
-                    }, enabled = !busy) { Text("Sign out") }
+                    }, enabled = !busy && voiceConsentLoaded) { Text("Sign out") }
                 }
                 OutlinedTextField(
                     value = displayName.ifBlank { signedInEmail.substringBefore("@") },
@@ -826,27 +826,41 @@ fun HostedCollaborationScreen() {
                                 ) { Text("Create hosted voice session") }
                             } else {
                                 Text("Session ID: ${voiceSession?.id}", style = MaterialTheme.typography.labelSmall)
+                                if (!voiceConsentLoaded) {
+                                    Text(
+                                        if (voiceConsentStatus.startsWith("Could not load your saved consent"))
+                                            voiceConsentStatus
+                                        else "Loading your saved consent…",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    if (voiceConsentStatus.startsWith("Could not load your saved consent")) {
+                                        OutlinedButton(
+                                            onClick = { voiceConsentLoadAttempt += 1 },
+                                            enabled = !busy
+                                        ) { Text("Retry loading consent") }
+                                    }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Transcription", modifier = Modifier.weight(1f))
-                                    Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy)
+                                    Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy && voiceConsentLoaded)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Automatic translation", modifier = Modifier.weight(1f))
-                                    Switch(checked = voiceTranslation, onCheckedChange = { voiceTranslation = it }, enabled = !busy)
+                                    Switch(checked = voiceTranslation, onCheckedChange = { voiceTranslation = it }, enabled = !busy && voiceConsentLoaded)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Speech synthesis", modifier = Modifier.weight(1f))
                                     Switch(checked = voiceSynthesis, onCheckedChange = {
                                         voiceSynthesis = it
                                         if (!it) voiceDubbing = false
-                                    }, enabled = !busy)
+                                    }, enabled = !busy && voiceConsentLoaded)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Voice-preserving translated dubbing", modifier = Modifier.weight(1f))
                                     Switch(
                                         checked = voiceDubbing,
                                         onCheckedChange = { voiceDubbing = it },
-                                        enabled = !busy && voiceSynthesis
+                                        enabled = !busy && voiceConsentLoaded && voiceSynthesis
                                     )
                                 }
                                 Button(
@@ -869,7 +883,7 @@ fun HostedCollaborationScreen() {
                                             } finally { busy = false }
                                         }
                                     },
-                                    enabled = !busy && currentParticipant != null,
+                                    enabled = !busy && currentParticipant != null && voiceConsentLoaded,
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Save my voice consent") }
                             }
