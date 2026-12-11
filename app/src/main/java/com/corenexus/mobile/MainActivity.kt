@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import com.corenexus.mobile.data.GatewayContribution
+import com.corenexus.mobile.data.ProviderResult
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +49,7 @@ import com.corenexus.mobile.model.NexusTheme
 import com.corenexus.mobile.ui.HostedCollaborationScreen
 import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val Ice = Color(0xFFEAF4FF)
@@ -291,6 +293,46 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (running) "Running local panel..." else "Run local panel") }
+
+        OutlinedButton(
+            onClick = {
+                val asked = prompt.trim()
+                running = true
+                error = null
+                status = null
+                scope.launch {
+                    try {
+                        when (val result = runtime.runOpenAi(asked)) {
+                            is ProviderResult.Success -> {
+                                status = "OpenAI direct fallback completed in ${result.elapsedMs} ms."
+                                prompt = ""
+                            }
+                            is ProviderResult.Error -> {
+                                status = "OpenAI request failed (${result.code}); details were recorded in the room."
+                            }
+                        }
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                        events.clear()
+                        events.addAll(runtime.events().map { "${it.phase.name}: ${it.detail}" })
+                        phase = runtime.convergence.currentPhase()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (err: Exception) {
+                        error = err.message ?: "OpenAI request failed"
+                        phase = ConvergencePhase.ERROR
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = prompt.isNotBlank() && !running,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (running) "OpenAI responding..." else "Ask OpenAI directly (optional fallback)") }
+        Text(
+            "This fallback uses the OpenAI key saved in Home. Prefer your connected personal gateway when available; gateway credentials stay with their owner.",
+            style = MaterialTheme.typography.bodySmall
+        )
 
         HorizontalDivider()
         Text("Personal agents", fontWeight = FontWeight.Bold)
