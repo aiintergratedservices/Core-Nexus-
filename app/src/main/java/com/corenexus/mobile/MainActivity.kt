@@ -336,6 +336,7 @@ private fun GatewayScreen() {
     var ownerToken by remember { mutableStateOf("") }
     var projectId by rememberSaveable { mutableStateOf("") }
     var purpose by rememberSaveable { mutableStateOf("Participate in this project room") }
+    var capability by rememberSaveable { mutableStateOf("general-assistant") }
     var provider by rememberSaveable { mutableStateOf("") }
     var model by rememberSaveable { mutableStateOf("") }
     var grantId by rememberSaveable { mutableStateOf("") }
@@ -379,6 +380,7 @@ private fun GatewayScreen() {
                 val found = GatewayClient.discover(gatewayUrl)
                 discovery = found
                 agentName = found.displayName
+                if (capability.isBlank() && found.agentCapabilities.isNotEmpty()) capability = found.agentCapabilities.first()
                 if (provider.isBlank() && found.supportedProviders.isNotEmpty() && found.supportedProviders.first() != "*") provider = found.supportedProviders.first()
                 status = "Discovered ${found.displayName} · contract ${found.contractVersion}"
             } },
@@ -389,7 +391,7 @@ private fun GatewayScreen() {
         discovery?.let { found ->
             Panel(
                 "Discovered: ${found.displayName}",
-                "Gateway ID: ${found.gatewayId}\nCapabilities: ${found.capabilities.joinToString().ifBlank { "Not declared" }}\nProvider IDs: ${found.supportedProviders.joinToString().ifBlank { "Owner-defined" }}"
+                "Gateway ID: ${found.gatewayId}\nProtocol: ${found.capabilities.joinToString().ifBlank { "Not declared" }}\nAgent skills: ${found.agentCapabilities.joinToString().ifBlank { "Owner-defined" }}\nProvider IDs: ${found.supportedProviders.joinToString().ifBlank { "Optional" }}\nModels: ${found.supportedModels.joinToString().ifBlank { "Optional" }}"
             )
         }
 
@@ -434,19 +436,21 @@ private fun GatewayScreen() {
             label = { Text("Nexus project ID") }, singleLine = true, enabled = !busy)
         OutlinedTextField(value = purpose, onValueChange = { purpose = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Exact approved task purpose") }, enabled = !busy)
+        OutlinedTextField(value = capability, onValueChange = { capability = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Agent capability (e.g. general-assistant, research, coding)") }, singleLine = true, enabled = !busy)
         OutlinedTextField(value = provider, onValueChange = { provider = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Provider identifier") }, singleLine = true, enabled = !busy)
+            label = { Text("Optional provider identifier") }, singleLine = true, enabled = !busy)
         OutlinedTextField(value = model, onValueChange = { model = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Model / agent route identifier") }, singleLine = true, enabled = !busy)
+            label = { Text("Optional model / provider route identifier") }, singleLine = true, enabled = !busy)
         OutlinedTextField(value = grantId, onValueChange = { grantId = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Approved task grant ID") }, singleLine = true, enabled = !busy)
         Button(
             onClick = { runGatewayAction {
-                grantId = GatewayClient.createGrant(gatewayUrl, ownerToken, connectionId, projectId, purpose, provider, model)
+                grantId = GatewayClient.createGrant(gatewayUrl, ownerToken, connectionId, projectId, purpose, capability, provider, model)
                 status = "Created a 24-hour task grant. It is limited to this project, purpose, provider and model."
             } },
             enabled = ownerToken.length >= 32 && connectionId.isNotBlank() && projectId.isNotBlank() &&
-                purpose.isNotBlank() && provider.isNotBlank() && model.isNotBlank() && !busy,
+                purpose.isNotBlank() && (capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Create owner-approved task grant") }
 
@@ -456,12 +460,12 @@ private fun GatewayScreen() {
             modifier = Modifier.fillMaxWidth(), label = { Text("Task input") }, minLines = 3, enabled = !busy)
         Button(
             onClick = { runGatewayAction {
-                val result = GatewayClient.invoke(gatewayUrl, accessToken.orEmpty(), grantId, projectId, purpose, provider, model, prompt)
+                val result = GatewayClient.invoke(gatewayUrl, accessToken.orEmpty(), grantId, projectId, purpose, capability, provider, model, prompt)
                 output = result.output
                 status = "Agent response received · ${result.provider}/${result.model} · ${result.invocationId}"
             } },
             enabled = accessToken != null && grantId.isNotBlank() && projectId.isNotBlank() &&
-                purpose.isNotBlank() && provider.isNotBlank() && model.isNotBlank() && prompt.isNotBlank() && !busy,
+                purpose.isNotBlank() && (capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) && prompt.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (busy) "Waiting for agent..." else "Send task to agent") }
         if (output.isNotBlank()) Panel("Agent contribution", output)
