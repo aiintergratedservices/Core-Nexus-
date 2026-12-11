@@ -104,8 +104,38 @@ RETURNING id AS delegation_b \gset
 INSERT INTO public.messages(project_id, participant_id, kind, content)
 VALUES (:'shared_project', :'agent_b', 'agent', 'Approved agent contribution');
 
-UPDATE public.delegations SET revoked_at = now() WHERE id = :'delegation_b';
-DO $$
+SELECT public.revoke_core_nexus_delegation(:'delegation_b') AS self_revoked_delegation \gset
+SELECT (SELECT revoked_at IS NOT NULL FROM public.delegations WHERE id = :'delegation_b') AS self_revocation_saved \gset
+\if :self_revocation_saved
+  \echo 'PASS: delegated agent owner can revoke their own grant'
+\else
+  \echo 'FAIL: delegated agent owner could not revoke their own grant'
+  \quit 1
+\endif
+
+INSERT INTO public.delegations(
+  project_id, owner_id, subject_participant_id, purpose, allowed_actions,
+  data_references, expires_at, consent_receipt
+)
+VALUES (
+  :'shared_project', :'owner_b', :'agent_b', 'Project owner revocation test',
+  ARRAY['contribute'], ARRAY['selected-project-context'],
+  now() + interval '1 day', jsonb_build_object('approvedBy', 'owner-b')
+)
+RETURNING id AS project_owner_revocation \gset
+
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+SELECT public.revoke_core_nexus_delegation(:'project_owner_revocation') AS project_owner_revoked \gset
+SELECT (SELECT revoked_at IS NOT NULL FROM public.delegations WHERE id = :'project_owner_revocation') AS project_owner_revocation_saved \gset
+\if :project_owner_revocation_saved
+  \echo 'PASS: project owner can revoke another owner's agent delegation in this project'
+\else
+  \echo 'FAIL: project owner could not revoke another owner's delegation'
+  \quit 1
+\endif
+
+SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
+DO $
 BEGIN
   BEGIN
     INSERT INTO public.messages(project_id, participant_id, kind, content)
