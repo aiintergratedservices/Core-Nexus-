@@ -306,6 +306,7 @@ CREATE POLICY memberships_insert_project_owner ON public.project_memberships
     AND EXISTS (SELECT 1 FROM public.participants pt
       WHERE pt.id = participant_id AND pt.owner_id = nexus_private.current_owner_id()));
 DROP POLICY IF EXISTS memberships_update_owner_or_subject ON public.project_memberships;
+DROP POLICY IF EXISTS memberships_update_project_owner ON public.project_memberships;
 CREATE POLICY memberships_update_project_owner ON public.project_memberships
   FOR UPDATE TO authenticated
   USING (nexus_private.is_project_owner(project_id))
