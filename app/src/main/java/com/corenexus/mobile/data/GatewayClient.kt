@@ -53,25 +53,33 @@ object GatewayClient {
         parseDiscoveryDocument(root)
     }
 
-    internal fun parseDiscoveryDocument(root: JSONObject): GatewayDiscovery {
-        val version = root.optString("contractVersion")
-        if (version != "1.0") {
-            throw GatewayException("Unsupported personal-agent gateway contract version: ${version.ifBlank { "missing" }}.")
-        }
-        val gatewayId = root.optString("gatewayId")
-        val displayName = root.optString("displayName")
-        if (gatewayId.isBlank() || displayName.isBlank()) {
-            throw GatewayException("Gateway discovery is missing its stable ID or display name.")
-        }
-        return GatewayDiscovery(
-            gatewayId = gatewayId,
-            displayName = displayName,
-            contractVersion = version,
+    internal fun parseDiscoveryDocument(root: JSONObject): GatewayDiscovery =
+        buildDiscoveryDocument(
+            version = root.optString("contractVersion", ""),
+            gatewayId = root.optString("gatewayId", ""),
+            displayName = root.optString("displayName", ""),
             capabilities = stringArray(root.optJSONArray("capabilities")),
             agentCapabilities = stringArray(root.optJSONArray("agentCapabilities")),
             supportedProviders = stringArray(root.optJSONArray("supportedProviders")),
             supportedModels = stringArray(root.optJSONArray("supportedModels"))
         )
+
+    internal fun buildDiscoveryDocument(
+        version: String,
+        gatewayId: String,
+        displayName: String,
+        capabilities: List<String>,
+        agentCapabilities: List<String>,
+        supportedProviders: List<String>,
+        supportedModels: List<String>
+    ): GatewayDiscovery {
+        if (version != "1.0") {
+            throw GatewayException("Unsupported personal-agent gateway contract version: ${version.ifBlank { "missing" }}.")
+        }
+        if (gatewayId.isBlank() || displayName.isBlank()) {
+            throw GatewayException("Gateway discovery is missing its stable ID or display name.")
+        }
+        return GatewayDiscovery(gatewayId, displayName, version, capabilities, agentCapabilities, supportedProviders, supportedModels)
     }
 
     suspend fun pair(origin: String, pairingCode: String): GatewayPairing = withContext(Dispatchers.IO) {
@@ -142,7 +150,7 @@ object GatewayClient {
     }
 
     private fun stringArray(array: JSONArray?): List<String> =
-        if (array == null) emptyList() else List(array.length()) { array.optString(it) }.filter { it.isNotBlank() }
+        if (array == null) emptyList() else List(array.length()) { array.optString(it, "") }.filter { it.isNotBlank() }
 
     private fun request(origin: String, method: String, path: String, token: String? = null, body: JSONObject? = null): JSONObject {
         val connection = (URL(origin + path).openConnection() as HttpURLConnection).apply {
