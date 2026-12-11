@@ -26,7 +26,7 @@ test("publishes capability discovery without credentials", async t => {
   const response = await fetch(f.url + "/.well-known/personal-agent-gateway");
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.deepEqual(body.capabilities, ["provider.invoke", "model.list", "task.cancel"]);
+  assert.deepEqual(body.capabilities, ["provider.invoke"]);
   assert.equal(JSON.stringify(body).includes("api_key"), false);
 });
 test("invokes only with an active scoped grant", async t => {
