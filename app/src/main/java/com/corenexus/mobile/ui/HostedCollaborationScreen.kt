@@ -38,6 +38,7 @@ import com.corenexus.mobile.data.HostedProject
 import com.corenexus.mobile.data.HostedSupabase
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @Composable
