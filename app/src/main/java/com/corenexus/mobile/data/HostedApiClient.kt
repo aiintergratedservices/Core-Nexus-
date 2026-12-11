@@ -70,7 +70,8 @@ class HostedApiClient(
         internal fun isSecureBaseUrl(value: String): Boolean = try {
             val uri = URI(value.trim())
             uri.scheme.equals("https", ignoreCase = true) &&
-                !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null
+                !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null &&
+                uri.fragment == null && (uri.path.isEmpty() || uri.path == "/")
         } catch (_: Exception) {
             false
         }
