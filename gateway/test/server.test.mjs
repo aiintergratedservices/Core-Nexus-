@@ -64,6 +64,27 @@ test("discovery is public and exposes no credential material", async (t) => {
   assert.equal(JSON.stringify(doc).includes(PAIR), false);
 });
 
+test("owner overview is authenticated and exposes lifecycle metadata without credentials or prompt content", async (t) => {
+  const { request, paired, grant } = await fixture(t);
+  const denied = await request("/v1/owner/overview");
+  assert.equal(denied.status, 401);
+  const response = await request("/v1/owner/overview", { token: OWNER });
+  assert.equal(response.status, 200);
+  const overview = await response.json();
+  assert.equal(overview.connections.length, 1);
+  assert.equal(overview.connections[0].connectionId, paired.connectionId);
+  assert.equal(overview.connections[0].active, true);
+  assert.equal(overview.grants.length, 1);
+  assert.equal(overview.grants[0].grantId, grant.grantId);
+  assert.equal(overview.grants[0].projectId, "project-123");
+  assert.equal(overview.grants[0].active, true);
+  const serialized = JSON.stringify(overview);
+  assert.equal(serialized.includes(paired.accessToken), false);
+  assert.equal(serialized.includes(OWNER), false);
+  assert.equal(serialized.includes(PAIR), false);
+  assert.equal(serialized.includes("raw prompt"), false);
+});
+
 test("provider invocation is not advertised or grantable unless the gateway declares provider support", async (t) => {
   const gateway = createGatewayServer({
     displayName: "Agent-only Gateway",

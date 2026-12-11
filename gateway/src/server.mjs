@@ -185,6 +185,36 @@ export function createGatewayServer({
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/owner/overview") {
+        if (!authenticateOwner(req)) return fail(res, 401, "OWNER_AUTH_REQUIRED", "Owner authentication required.");
+        const connectionList = [...connections.values()].map((item) => ({
+          connectionId: item.connectionId,
+          expiresAt: new Date(item.expiresAt).toISOString(),
+          revokedAt: item.revokedAt ? new Date(item.revokedAt).toISOString() : null,
+          active: item.expiresAt > now() && !item.revokedAt
+        }));
+        const grantList = [...grants.values()].map((grant) => ({
+          grantId: grant.grantId,
+          connectionId: grant.connectionId,
+          projectId: grant.projectId,
+          purpose: grant.purpose,
+          allowedCapabilities: grant.allowedCapabilities,
+          allowedProviders: grant.allowedProviders,
+          allowedModels: grant.allowedModels,
+          expiresAt: new Date(grant.expiresAt).toISOString(),
+          revokedAt: grant.revokedAt ? new Date(grant.revokedAt).toISOString() : null,
+          invocationCount: grant.invocationCount,
+          maxInvocations: grant.maxInvocations,
+          active: grant.expiresAt > now() && !grant.revokedAt && grant.invocationCount < grant.maxInvocations
+        }));
+        return json(res, 200, {
+          gatewayId: stableGatewayId,
+          connections: connectionList,
+          grants: grantList,
+          audit: audit.slice(-200).map((entry) => ({ ...entry }))
+        });
+      }
+
       if (req.method === "POST" && url.pathname === "/v1/pairing/exchange") {
         if (!pairingAllowed(req.socket.remoteAddress ?? "unknown")) return fail(res, 429, "PAIRING_RATE_LIMITED", "Too many pairing attempts.");
         if (pairingUsed) return fail(res, 409, "PAIRING_CODE_USED", "This pairing code has already been used. Rotate it on the agent host to pair again.");

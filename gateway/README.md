@@ -100,6 +100,13 @@ curl -sS -X POST https://YOUR-GATEWAY/v1/invocations \
   }'
 ```
 
+Inspect owner-only connection, grant and audit metadata (the response excludes bearer tokens and prompt bodies):
+
+```sh
+curl -sS https://YOUR-GATEWAY/v1/owner/overview \
+  -H "Authorization: Bearer $NEXUS_OWNER_TOKEN"
+```
+
 Revoke a task grant or disconnect a paired Nexus installation:
 
 ```sh

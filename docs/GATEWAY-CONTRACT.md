@@ -41,7 +41,8 @@ Each task invocation requires a separate owner-created grant. A grant binds:
 
 No grant means no invocation. A project grant cannot be reused in another project or unrelated task. Agents cannot expand their own grants, invite other agents, or silently fetch all owner memories. Only explicitly selected task context may be included in the invocation input.
 
-Owner API in the reference runtime:
+Owner API in the reference runtime (all owner routes require the separate owner credential):
+- `GET /v1/owner/overview` — returns connection/grant lifecycle metadata and the bounded audit trail; never returns bearer tokens, hashes, or prompt bodies.
 - `POST /v1/grants`
 - `POST /v1/grants/{grantId}/revoke`
 - `POST /v1/connections/{connectionId}/revoke`

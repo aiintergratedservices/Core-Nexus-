@@ -124,6 +124,17 @@ object GatewayClient {
         request(normalizeOrigin(origin), "POST", "/v1/connections/$connectionId/revoke", ownerToken, JSONObject())
     }
 
+    suspend fun revokeGrant(origin: String, ownerToken: String, grantId: String) = withContext(Dispatchers.IO) {
+        require(ownerToken.length >= 32) { "Owner token must be at least 32 characters." }
+        require(grantId.matches(Regex("^[0-9a-fA-F-]{36}$"))) { "Enter a valid grant ID." }
+        request(normalizeOrigin(origin), "POST", "/v1/grants/$grantId/revoke", ownerToken, JSONObject())
+    }
+
+    suspend fun ownerOverview(origin: String, ownerToken: String): JSONObject = withContext(Dispatchers.IO) {
+        require(ownerToken.length >= 32) { "Owner token must be at least 32 characters." }
+        request(normalizeOrigin(origin), "GET", "/v1/owner/overview", ownerToken)
+    }
+
     suspend fun invoke(
         origin: String, accessToken: String, grantId: String, projectId: String,
         purpose: String, capability: String, provider: String, model: String, input: String

@@ -427,6 +427,7 @@ private fun GatewayScreen() {
     }
     var prompt by rememberSaveable { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
+    var ownerOverviewText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Connect multiple independent agents. Remote gateways require HTTPS.") }
     var busy by remember { mutableStateOf(false) }
 
@@ -641,6 +642,29 @@ private fun GatewayScreen() {
         ) { Text(if (busy) "Agents responding..." else "Ask all authorized agents in parallel") }
 
         if (output.isNotBlank()) Panel("Agent contributions", output)
+
+        if (connectionId.isNotBlank() && grantId.isNotBlank()) {
+            OutlinedButton(
+                onClick = { runGatewayAction {
+                    GatewayClient.revokeGrant(gatewayUrl, ownerToken, grantId)
+                    grantId = ""
+                    saveCurrentConnection("")
+                    status = "Task grant revoked at the agent gateway and cleared from this device."
+                } },
+                enabled = ownerToken.length >= 32 && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Revoke selected task grant") }
+        }
+
+        OutlinedButton(
+            onClick = { runGatewayAction {
+                ownerOverviewText = GatewayClient.ownerOverview(gatewayUrl, ownerToken).toString(2)
+                status = "Loaded owner-only connection, grant and audit overview. No secrets or prompt bodies are included."
+            } },
+            enabled = ownerToken.length >= 32 && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Review owner grants and audit history") }
+        if (ownerOverviewText.isNotBlank()) Panel("Owner-only gateway overview", ownerOverviewText)
 
         OutlinedButton(
             onClick = { runGatewayAction {
