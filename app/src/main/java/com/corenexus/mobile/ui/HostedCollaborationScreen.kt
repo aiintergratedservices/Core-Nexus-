@@ -106,7 +106,7 @@ fun HostedCollaborationScreen() {
     var gatewayRoundStatus by remember { mutableStateOf("") }
     var voiceSession by remember { mutableStateOf<com.corenexus.mobile.data.HostedVoiceSession?>(null) }
     var voiceTranscription by rememberSaveable { mutableStateOf(false) }
-    var voiceTranslation by rememberSaveable { mutableStateOf(true) }
+    var voiceTranslation by rememberSaveable { mutableStateOf(false) }
     var voiceSynthesis by rememberSaveable { mutableStateOf(false) }
     var voiceDubbing by rememberSaveable { mutableStateOf(false) }
     var voiceConsentStatus by remember { mutableStateOf("") }
@@ -174,7 +174,7 @@ fun HostedCollaborationScreen() {
         voiceSession = null
         voiceConsentStatus = ""
         voiceTranscription = false
-        voiceTranslation = true
+        voiceTranslation = false
         voiceSynthesis = false
         voiceDubbing = false
     }
