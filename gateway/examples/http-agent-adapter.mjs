@@ -13,11 +13,11 @@ const maxResponseBytes = 256 * 1024;
 function validatedEndpoint(value) {
   if (!value) throw new Error("NEXUS_AGENT_HTTP_ENDPOINT is required");
   const url = new URL(value);
-  const loopback = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  const loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
     throw new Error("Agent HTTP endpoint must use HTTPS, except for loopback development");
   }
-  if (url.username || url.password || url.hash) throw new Error("Agent endpoint URL must not contain credentials or a fragment");
+  if (url.username || url.password || url.hash || url.search) throw new Error("Agent endpoint URL must not contain credentials, query parameters, or a fragment");
   return url;
 }
 
@@ -48,8 +48,14 @@ export async function invoke({ invocationId, capability, provider, model, input,
   if (!response.ok) throw new Error("Agent endpoint returned HTTP " + response.status);
   const declaredLength = Number(response.headers.get("content-length") || 0);
   if (declaredLength > maxResponseBytes) throw new Error("Agent endpoint response exceeded the size limit");
-  const raw = await response.text();
-  if (Buffer.byteLength(raw, "utf8") > maxResponseBytes) throw new Error("Agent endpoint response exceeded the size limit");
+  const chunks = [];
+  let receivedBytes = 0;
+  for await (const chunk of response.body ?? []) {
+    receivedBytes += chunk.length;
+    if (receivedBytes > maxResponseBytes) throw new Error("Agent endpoint response exceeded the size limit");
+    chunks.push(Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString("utf8");
   let result;
   try { result = JSON.parse(raw); } catch { throw new Error("Agent endpoint returned invalid JSON"); }
   if (typeof result.output !== "string" || !result.output.trim()) throw new Error("Agent endpoint response must contain a non-empty output string");
