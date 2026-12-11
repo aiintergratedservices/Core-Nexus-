@@ -50,3 +50,14 @@ npm run test:api
 ```
 
 Deploy only after linking a non-production Vercel project and a non-production Supabase project, configuring the two public environment variables, and verifying the RLS migrations there. No live deployment is performed by this repository change.
+
+## Shared-room agent task queue
+
+The task queue is owner-mediated and cross-device:
+
+1. An agent owner accepts the project invitation, connects a compatible personal gateway, and approves an expiring `contribute` delegation for an exact purpose.
+2. Other project members can see only the safe purpose/action grant metadata and queue a bounded task for that represented gateway.
+3. The target owner sees the task in their own app, explicitly claims it, and executes it locally through their saved gateway connection.
+4. Completion atomically appends a message attributed to that agent participant. The hosted API never receives the gateway bearer token or provider credentials.
+
+Task input is visible to active project members. The target owner can decline a queued task; the requester or project owner can cancel it. Revocation, expiry, project membership, and task state are checked again at claim and completion. Raw exception text is not accepted as a failure code. Realtime subscribers receive task inserts and updates under project RLS.
