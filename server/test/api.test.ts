@@ -70,6 +70,37 @@ test("health is public and reports no infrastructure details", async () => {
   assert.equal(state.headers["Cache-Control"], "no-store");
 });
 
+test("only the project owner can register an existing local gateway as a room participant", async () => {
+  const calls: string[] = [];
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push(name + ":" + String(args?.p_gateway_id ?? ""));
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "register_core_nexus_gateway_participant") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+        throw new Error("Unexpected RPC");
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request(
+    "POST",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/gateway-participants",
+    {
+      authorization: "Bearer user-jwt",
+      body: { gatewayId: "kortana-gateway", displayName: "Kortana" }
+    }
+  ), res);
+  assert.equal(state.status, 201);
+  assert.deepEqual(state.body, {
+    participantId: "33333333-3333-4333-8333-333333333333",
+    registered: true
+  });
+  assert.ok(calls.includes("register_core_nexus_gateway_participant:kortana-gateway"));
+});
+
 test("protected routes reject requests without a bearer token before creating a database client", async () => {
   let clientCreated = false;
   const handler = createApiHandler({
