@@ -80,6 +80,13 @@ data class HostedAgentTask(
     val completedAt: String?
 )
 
+data class HostedVoiceConsent(
+    val transcription: Boolean,
+    val translation: Boolean,
+    val synthesis: Boolean,
+    val voicePreservingDubbing: Boolean
+)
+
 class HostedApiException(val statusCode: Int, message: String) : Exception(message)
 
 class HostedApiClient(
@@ -370,6 +377,18 @@ class HostedApiClient(
             endedAt = item.optString("ended_at").takeIf { it.isNotBlank() && it != "null" }
         )
     }
+
+    suspend fun getVoiceConsent(sessionId: String): HostedVoiceConsent {
+        requireUuid(sessionId)
+        val item = request("GET", "/voice/sessions/$sessionId/consents/me").getJSONObject("consent")
+        return HostedVoiceConsent(
+            transcription = item.optBoolean("transcription", false),
+            translation = item.optBoolean("translation", false),
+            synthesis = item.optBoolean("synthesis", false),
+            voicePreservingDubbing = item.optBoolean("voice_preserving_dubbing", false)
+        )
+    }
+
 
     suspend fun updateVoiceConsent(
         sessionId: String,
