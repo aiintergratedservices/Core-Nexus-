@@ -178,6 +178,14 @@ paths:
       responses:
         '200': {description: Delegation revoked}
         '404': {description: Active delegation not found}
+  /projects/{projectId}/voice-sessions:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List active voice sessions visible to the authenticated project member so each participant can record consent for the same session.
+      responses:
+        '200': {description: Active project voice sessions}
+        '403': {description: Caller is not a project member}
   /voice/sessions:
     post:
       requestBody:
