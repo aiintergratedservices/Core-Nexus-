@@ -176,7 +176,7 @@ export function createGatewayServer({
           contractVersion: "1.0",
           gatewayId: stableGatewayId,
           displayName,
-          capabilities: ["agent.invoke", "provider.invoke"],
+          capabilities: ["agent.invoke", ...(supportedProviders.length > 0 ? ["provider.invoke"] : [])],
           agentCapabilities,
           supportedProviders,
           supportedModels,
@@ -221,7 +221,7 @@ export function createGatewayServer({
         if (!hasProviderScope && !hasCapabilityScope) return fail(res, 400, "INVALID_GRANT", "Grant at least one agent capability or a provider/model pair.");
         if ((allowedProviders.length > 0) !== (allowedModels.length > 0)) return fail(res, 400, "INVALID_GRANT", "Provider and model allowlists must be supplied together.");
         if (hasCapabilityScope && allowedCapabilities.some((v) => !agentCapabilities.includes(v))) return fail(res, 400, "INVALID_GRANT", "Grant includes an agent capability this gateway does not advertise.");
-        if (hasProviderScope && supportedProviders.length > 0 && !supportedProviders.includes("*") && allowedProviders.some((v) => !supportedProviders.includes(v))) return fail(res, 400, "INVALID_GRANT", "Grant includes a provider this gateway does not advertise.");
+        if (hasProviderScope && (supportedProviders.length === 0 || (!supportedProviders.includes("*") && allowedProviders.some((v) => !supportedProviders.includes(v))))) return fail(res, 400, "INVALID_GRANT", "Grant includes a provider this gateway does not advertise.");
         if (hasProviderScope && supportedModels.length > 0 && !supportedModels.includes("*") && allowedModels.some((v) => !supportedModels.includes(v))) return fail(res, 400, "INVALID_GRANT", "Grant includes a model this gateway does not advertise.");
         const expiresAt = Date.parse(body.expiresAt);
         if (!Number.isFinite(expiresAt) || expiresAt <= now() || expiresAt > now() + 30 * 24 * 60 * 60 * 1000) return fail(res, 400, "INVALID_EXPIRY", "Grant expiry must be within the next 30 days.");
