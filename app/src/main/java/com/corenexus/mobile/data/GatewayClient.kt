@@ -28,6 +28,7 @@ class GatewayException(message: String) : Exception(message)
 /** Direct client for the open Personal Agent Gateway contract. */
 object GatewayClient {
     private const val MAX_RESPONSE_BYTES = 262_144
+    private const val MAX_GRANT_INPUT_CHARS = 4_000
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 60_000
 
@@ -49,10 +50,23 @@ object GatewayClient {
 
     suspend fun discover(origin: String): GatewayDiscovery = withContext(Dispatchers.IO) {
         val root = request(normalizeOrigin(origin), "GET", "/.well-known/personal-agent-gateway")
-        GatewayDiscovery(
-            gatewayId = root.optString("gatewayId"),
-            displayName = root.optString("displayName", "Personal Agent"),
-            contractVersion = root.optString("contractVersion"),
+        parseDiscoveryDocument(root)
+    }
+
+    internal fun parseDiscoveryDocument(root: JSONObject): GatewayDiscovery {
+        val version = root.optString("contractVersion")
+        if (version != "1.0") {
+            throw GatewayException("Unsupported personal-agent gateway contract version: ${version.ifBlank { "missing" }}.")
+        }
+        val gatewayId = root.optString("gatewayId")
+        val displayName = root.optString("displayName")
+        if (gatewayId.isBlank() || displayName.isBlank()) {
+            throw GatewayException("Gateway discovery is missing its stable ID or display name.")
+        }
+        return GatewayDiscovery(
+            gatewayId = gatewayId,
+            displayName = displayName,
+            contractVersion = version,
             capabilities = stringArray(root.optJSONArray("capabilities")),
             agentCapabilities = stringArray(root.optJSONArray("agentCapabilities")),
             supportedProviders = stringArray(root.optJSONArray("supportedProviders")),
@@ -90,7 +104,7 @@ object GatewayClient {
         }
         body
             .put("expiresAt", Instant.now().plusSeconds(86_400).toString())
-            .put("maxInputChars", 4000)
+            .put("maxInputChars", MAX_GRANT_INPUT_CHARS)
             .put("maxOutputChars", 12000)
             .put("maxInvocations", 30)
         val root = request(normalizeOrigin(origin), "POST", "/v1/grants", ownerToken, body)
@@ -107,7 +121,7 @@ object GatewayClient {
         purpose: String, capability: String, provider: String, model: String, input: String
     ): GatewayInvocationResult = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && grantId.isNotBlank()) { "Pair an agent and enter an active task grant." }
-        require(input.isNotBlank() && input.length <= 20_000) { "Enter a task prompt within the allowed size." }
+        require(input.isNotBlank() && input.length <= MAX_GRANT_INPUT_CHARS) { "Task input must be between 1 and 4,000 characters." }
         require(capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) { "Choose an agent capability or provider/model route." }
         val body = JSONObject()
             .put("requestId", UUID.randomUUID().toString())
