@@ -16,7 +16,9 @@ data class GatewayDiscovery(
     val displayName: String,
     val contractVersion: String,
     val capabilities: List<String>,
-    val supportedProviders: List<String>
+    val agentCapabilities: List<String>,
+    val supportedProviders: List<String>,
+    val supportedModels: List<String>
 )
 
 data class GatewayPairing(val accessToken: String, val connectionId: String, val expiresAt: String)
@@ -52,7 +54,9 @@ object GatewayClient {
             displayName = root.optString("displayName", "Personal Agent"),
             contractVersion = root.optString("contractVersion"),
             capabilities = stringArray(root.optJSONArray("capabilities")),
-            supportedProviders = stringArray(root.optJSONArray("supportedProviders"))
+            agentCapabilities = stringArray(root.optJSONArray("agentCapabilities")),
+            supportedProviders = stringArray(root.optJSONArray("supportedProviders")),
+            supportedModels = stringArray(root.optJSONArray("supportedModels"))
         )
     }
 
@@ -68,18 +72,23 @@ object GatewayClient {
 
     suspend fun createGrant(
         origin: String, ownerToken: String, connectionId: String, projectId: String,
-        purpose: String, provider: String, model: String
+        purpose: String, capability: String, provider: String, model: String
     ): String = withContext(Dispatchers.IO) {
         require(ownerToken.length >= 32) { "Owner token must be at least 32 characters." }
-        require(projectId.isNotBlank() && purpose.isNotBlank() && provider.isNotBlank() && model.isNotBlank()) {
-            "Project, purpose, provider, and model are required."
+        require(projectId.isNotBlank() && purpose.isNotBlank() &&
+            (capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank()))) {
+            "Project, purpose, and either an agent capability or provider/model pair are required."
         }
         val body = JSONObject()
             .put("connectionId", connectionId)
             .put("projectId", projectId)
             .put("purpose", purpose)
-            .put("allowedProviders", JSONArray().put(provider))
-            .put("allowedModels", JSONArray().put(model))
+        if (capability.isNotBlank()) body.put("allowedCapabilities", JSONArray().put(capability))
+        if (provider.isNotBlank() && model.isNotBlank()) {
+            body.put("allowedProviders", JSONArray().put(provider))
+            body.put("allowedModels", JSONArray().put(model))
+        }
+        body
             .put("expiresAt", Instant.now().plusSeconds(86_400).toString())
             .put("maxInputChars", 4000)
             .put("maxOutputChars", 12000)
@@ -95,19 +104,23 @@ object GatewayClient {
 
     suspend fun invoke(
         origin: String, accessToken: String, grantId: String, projectId: String,
-        purpose: String, provider: String, model: String, input: String
+        purpose: String, capability: String, provider: String, model: String, input: String
     ): GatewayInvocationResult = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && grantId.isNotBlank()) { "Pair an agent and enter an active task grant." }
         require(input.isNotBlank() && input.length <= 20_000) { "Enter a task prompt within the allowed size." }
+        require(capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) { "Choose an agent capability or provider/model route." }
         val body = JSONObject()
             .put("requestId", UUID.randomUUID().toString())
             .put("sentAt", Instant.now().toString())
             .put("grantId", grantId)
             .put("projectId", projectId)
             .put("purpose", purpose)
-            .put("provider", provider)
-            .put("model", model)
             .put("input", input)
+        if (capability.isNotBlank()) body.put("capability", capability)
+        if (provider.isNotBlank() && model.isNotBlank()) {
+            body.put("provider", provider)
+            body.put("model", model)
+        }
         val root = request(normalizeOrigin(origin), "POST", "/v1/invocations", accessToken, body)
         val output = root.optString("output")
         if (output.isBlank()) throw GatewayException("Agent returned an empty response.")
