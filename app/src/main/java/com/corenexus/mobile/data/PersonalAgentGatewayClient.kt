@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class GatewayDiscovery(
+data class LegacyGatewayDiscovery(
     val gatewayId: String,
     val displayName: String,
     val contractVersion: String,
@@ -14,17 +14,17 @@ data class GatewayDiscovery(
     val supportedProviders: List<String>
 )
 
-data class GatewayPairing(val connectionId: String, val expiresAt: String)
+data class LegacyGatewayPairing(val connectionId: String, val expiresAt: String)
 
 /** Android client for discovery and owner-approved pairing. Remote gateways require HTTPS. */
 class PersonalAgentGatewayClient(context: Context) {
     private val vault = SecretVault(context.applicationContext)
     private val prefs = context.applicationContext.getSharedPreferences("nexus_gateway_connection", Context.MODE_PRIVATE)
 
-    fun discover(baseUrl: String): GatewayDiscovery {
+    fun discover(baseUrl: String): LegacyGatewayDiscovery {
         val root = normalizeAndValidate(baseUrl)
         val json = request("$root/.well-known/personal-agent-gateway", "GET", null)
-        return GatewayDiscovery(
+        return LegacyGatewayDiscovery(
             json.getString("gatewayId"),
             json.getString("displayName"),
             json.getString("contractVersion"),
@@ -33,7 +33,7 @@ class PersonalAgentGatewayClient(context: Context) {
         )
     }
 
-    fun pair(baseUrl: String, pairingCode: String): GatewayPairing {
+    fun pair(baseUrl: String, pairingCode: String): LegacyGatewayPairing {
         require(pairingCode.isNotBlank()) { "Enter the owner-approved pairing code." }
         val root = normalizeAndValidate(baseUrl)
         val response = request(
@@ -49,7 +49,7 @@ class PersonalAgentGatewayClient(context: Context) {
             .putString("connection_id", connectionId)
             .putString("expires_at", response.optString("expiresAt"))
             .apply()
-        return GatewayPairing(connectionId, response.optString("expiresAt"))
+        return LegacyGatewayPairing(connectionId, response.optString("expiresAt"))
     }
 
     fun connectionSummary(): String? {
