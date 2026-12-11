@@ -34,9 +34,6 @@ import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusTheme
 import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private val Ice = Color(0xFFEAF4FF)
@@ -627,36 +624,19 @@ private fun GatewayScreen() {
 
         Button(
             onClick = { runGatewayAction {
-                val authorized = connections.filter { it.grantId.isNotBlank() }
-                val ready = authorized.filter { it.projectId == projectId && it.purpose == purpose }
-                require(ready.isNotEmpty()) { "No saved agent grant matches this exact project and task purpose." }
                 require(projectId.isNotBlank() && purpose.isNotBlank() && prompt.isNotBlank()) {
                     "Project, exact purpose, and task input are required."
                 }
-                val results = coroutineScope {
-                    ready.map { item ->
-                        async {
-                            val token = SecretVault(context).get(gatewayTokenKey(item.origin))
-                            if (token.isNullOrBlank()) return@async "${item.displayName}: no local connection token"
-                            runCatching {
-                                GatewayClient.invoke(
-                                    item.origin, token, item.grantId, projectId, purpose,
-                                    item.capability, item.provider, item.model, prompt
-                                )
-                            }.fold(
-                                onSuccess = { "${item.displayName}\n${it.output}" },
-                                onFailure = { "${item.displayName}: ERROR — ${it.message ?: "agent call failed"}" }
-                            )
-                        }
-                    }.awaitAll()
-                }
-                val skipped = authorized.filterNot { it.projectId == projectId && it.purpose == purpose }
-                    .map { "${it.displayName}: skipped because its grant belongs to a different project/task scope." }
-                output = (results + skipped).joinToString("\n\n")
-                status = "Completed parallel requests to ${ready.size} authorized agent(s); ${skipped.size} out-of-scope agent(s) were not called."
+                val results = GatewayRosterInvoker(context).invokeAll(prompt, projectId, purpose)
+                require(results.isNotEmpty()) { "No agents have a saved task grant for this project and purpose." }
+                output = results.joinToString("\n\n") { "${it.displayName} · ${it.status}\n${it.output}" }
+                val completed = results.count { it.status == "ok" }
+                val skipped = results.count { it.status == "skipped" }
+                val failed = results.count { it.status == "error" }
+                status = "Parallel agent round: $completed succeeded, $failed failed, $skipped skipped."
             } },
-            enabled = connections.any { it.grantId.isNotBlank() && it.projectId == projectId && it.purpose == purpose } && projectId.isNotBlank() &&
-                purpose.isNotBlank() && prompt.isNotBlank() && !busy,
+            enabled = connections.any { it.grantId.isNotBlank() && it.projectId == projectId && it.purpose == purpose } &&
+                projectId.isNotBlank() && purpose.isNotBlank() && prompt.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (busy) "Agents responding..." else "Ask all authorized agents in parallel") }
 
