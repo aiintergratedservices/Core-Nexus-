@@ -20,13 +20,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.corenexus.mobile.data.GatewayClient
+import com.corenexus.mobile.data.GatewayDiscovery
+import com.corenexus.mobile.data.SecretVault
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusTheme
 import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 
 private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
@@ -311,15 +316,174 @@ private fun AgentRow(agent: AgentConfig, canToggle: Boolean, onEnabled: (Boolean
     }
 }
 
+private fun gatewayTokenKey(origin: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(origin.trim().trimEnd('/').toByteArray())
+    val digest = bytes.joinToString("") { "%02x".format(it) }
+    return "gateway_access_$digest"
+}
+
 @Composable
-private fun GatewayScreen() = PageColumn(
-    "Personal Agent Gateway",
-    "Use an assistant's existing provider connections through a secure, owner-approved bridge."
-) {
-    Panel("Pair a compatible assistant", "Capability discovery, one-time owner pairing, short-lived scoped tokens, replay protection, and revocation are required.")
-    Panel("Your provider secrets stay there", "Core Nexus must never read or copy API keys from your assistant's environment.")
-    Panel("Compatibility", "Only assistants implementing the published Gateway contract and passing conformance tests can connect.")
-    Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
+private fun GatewayScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences("core_nexus_gateway", Context.MODE_PRIVATE) }
+    var gatewayUrl by rememberSaveable { mutableStateOf(prefs.getString("origin", "") ?: "") }
+    var connectionId by rememberSaveable { mutableStateOf(prefs.getString("connectionId", "") ?: "") }
+    var agentName by rememberSaveable { mutableStateOf(prefs.getString("displayName", "") ?: "") }
+    var accessToken by remember(gatewayUrl) { mutableStateOf(SecretVault(context).get(gatewayTokenKey(gatewayUrl))) }
+    var discovery by remember { mutableStateOf<GatewayDiscovery?>(null) }
+    var pairingCode by remember { mutableStateOf("") }
+    var ownerToken by remember { mutableStateOf("") }
+    var projectId by rememberSaveable { mutableStateOf("") }
+    var purpose by rememberSaveable { mutableStateOf("Participate in this project room") }
+    var provider by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var grantId by rememberSaveable { mutableStateOf("") }
+    var prompt by rememberSaveable { mutableStateOf("") }
+    var output by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Connect any compatible personal agent. Remote gateways require HTTPS.") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun runGatewayAction(action: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try { action() }
+            catch (error: Exception) { status = error.message ?: "Gateway request failed." }
+            finally { busy = false }
+        }
+    }
+
+    PageColumn(
+        "Universal Personal Agent Gateway",
+        "Connect Kortana or any independently developed assistant. Provider brand is not a compatibility requirement."
+    ) {
+        Panel("Open compatibility", "Any agent can join by implementing the published HTTP contract or a conformant adapter. Its credentials and private memories stay with its owner.")
+        OutlinedTextField(
+            value = gatewayUrl,
+            onValueChange = {
+                gatewayUrl = it
+                connectionId = ""
+                grantId = ""
+                discovery = null
+                accessToken = null
+                prefs.edit().remove("connectionId").apply()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Agent gateway URL") },
+            placeholder = { Text("https://agent.example.com or http://127.0.0.1:8787") },
+            singleLine = true,
+            enabled = !busy
+        )
+        Button(
+            onClick = { runGatewayAction {
+                val found = GatewayClient.discover(gatewayUrl)
+                discovery = found
+                agentName = found.displayName
+                if (provider.isBlank() && found.supportedProviders.isNotEmpty() && found.supportedProviders.first() != "*") provider = found.supportedProviders.first()
+                status = "Discovered ${found.displayName} · contract ${found.contractVersion}"
+            } },
+            enabled = gatewayUrl.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Working..." else "Discover agent") }
+
+        discovery?.let { found ->
+            Panel(
+                "Discovered: ${found.displayName}",
+                "Gateway ID: ${found.gatewayId}\nCapabilities: ${found.capabilities.joinToString().ifBlank { "Not declared" }}\nProvider IDs: ${found.supportedProviders.joinToString().ifBlank { "Owner-defined" }}"
+            )
+        }
+
+        OutlinedTextField(
+            value = pairingCode,
+            onValueChange = { pairingCode = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Owner-approved one-time pairing code") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            enabled = !busy
+        )
+        Button(
+            onClick = { runGatewayAction {
+                val origin = GatewayClient.normalizeOrigin(gatewayUrl)
+                val paired = GatewayClient.pair(origin, pairingCode)
+                SecretVault(context).put(gatewayTokenKey(origin), paired.accessToken)
+                prefs.edit().putString("origin", origin).putString("connectionId", paired.connectionId)
+                    .putString("displayName", discovery?.displayName ?: agentName).apply()
+                connectionId = paired.connectionId
+                accessToken = paired.accessToken
+                pairingCode = ""
+                status = "Paired with owner approval. Connection token is stored encrypted on this device."
+            } },
+            enabled = discovery != null && pairingCode.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Pair this agent") }
+
+        if (connectionId.isNotBlank()) {
+            Panel("Paired connection", "$agentName\nConnection ID: $connectionId\nThe access token is encrypted with Android Keystore.")
+        }
+
+        Text("Owner grant management", fontWeight = FontWeight.Bold)
+        Text(
+            "The agent owner can create a task grant here using their owner token, or send you a grant ID they have already approved. The owner token is sent only to this gateway and is never saved.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(value = ownerToken, onValueChange = { ownerToken = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Optional gateway owner token") }, visualTransformation = PasswordVisualTransformation(),
+            singleLine = true, enabled = !busy)
+        OutlinedTextField(value = projectId, onValueChange = { projectId = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Nexus project ID") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = purpose, onValueChange = { purpose = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Exact approved task purpose") }, enabled = !busy)
+        OutlinedTextField(value = provider, onValueChange = { provider = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Provider identifier") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = model, onValueChange = { model = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Model / agent route identifier") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(value = grantId, onValueChange = { grantId = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Approved task grant ID") }, singleLine = true, enabled = !busy)
+        Button(
+            onClick = { runGatewayAction {
+                grantId = GatewayClient.createGrant(gatewayUrl, ownerToken, connectionId, projectId, purpose, provider, model)
+                status = "Created a 24-hour task grant. It is limited to this project, purpose, provider and model."
+            } },
+            enabled = ownerToken.length >= 32 && connectionId.isNotBlank() && projectId.isNotBlank() &&
+                purpose.isNotBlank() && provider.isNotBlank() && model.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Create owner-approved task grant") }
+
+        Divider()
+        Text("Invoke the connected agent", fontWeight = FontWeight.Bold)
+        OutlinedTextField(value = prompt, onValueChange = { prompt = it.take(20_000) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Task input") }, minLines = 3, enabled = !busy)
+        Button(
+            onClick = { runGatewayAction {
+                val result = GatewayClient.invoke(gatewayUrl, accessToken.orEmpty(), grantId, projectId, purpose, provider, model, prompt)
+                output = result.output
+                status = "Agent response received · ${result.provider}/${result.model} · ${result.invocationId}"
+            } },
+            enabled = accessToken != null && grantId.isNotBlank() && projectId.isNotBlank() &&
+                purpose.isNotBlank() && provider.isNotBlank() && model.isNotBlank() && prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Waiting for agent..." else "Send task to agent") }
+        if (output.isNotBlank()) Panel("Agent contribution", output)
+
+        OutlinedButton(
+            onClick = { runGatewayAction {
+                if (ownerToken.length >= 32 && connectionId.isNotBlank()) GatewayClient.revokeConnection(gatewayUrl, ownerToken, connectionId)
+                SecretVault(context).remove(gatewayTokenKey(gatewayUrl))
+                accessToken = null
+                connectionId = ""
+                grantId = ""
+                prefs.edit().remove("connectionId").apply()
+                status = if (ownerToken.length >= 32) "Remote connection revoked and local token cleared." else "Local token cleared. Ask the gateway owner to revoke the remote connection."
+                ownerToken = ""
+            } },
+            enabled = accessToken != null && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Disconnect / forget this agent") }
+
+        Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        Panel("Privacy boundary", "Nexus sends only the task input you submit under the active grant. Provider keys remain inside the agent gateway. This alpha client calls the agent directly; shared multi-user room orchestration is a separate backend milestone.")
+    }
 }
 
 @Composable
