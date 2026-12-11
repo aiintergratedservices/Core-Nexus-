@@ -5,9 +5,14 @@ SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111
 SELECT public.ensure_core_nexus_owner() AS owner_a \gset
 INSERT INTO public.projects(owner_id, name) VALUES (:'owner_a', 'Shared project') RETURNING id AS shared_project \gset
 INSERT INTO public.projects(owner_id, name) VALUES (:'owner_a', 'Private project') RETURNING id AS private_project \gset
-INSERT INTO public.participants(owner_id, subject_type, external_subject, display_name)
-VALUES (:'owner_a', 'human', '11111111-1111-4111-8111-111111111111', 'Owner A')
-RETURNING id AS participant_a \gset
+SELECT public.ensure_core_nexus_participant('Owner A') AS participant_a \gset
+SELECT (public.ensure_core_nexus_participant('Owner A') = :'participant_a'::uuid) AS stable_owner_participant \gset
+\if :stable_owner_participant
+  \echo 'PASS: owner participant bootstrap is stable across repeated calls'
+\else
+  \echo 'FAIL: owner participant bootstrap created duplicate identities'
+  \quit 1
+\endif
 INSERT INTO public.project_invitations(project_id, invited_by_owner_id, invitee_auth_subject, role)
 VALUES (:'shared_project', :'owner_a', '22222222-2222-4222-8222-222222222222', 'contributor')
 RETURNING id AS invite_id \gset
