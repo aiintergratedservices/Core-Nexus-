@@ -63,6 +63,24 @@ paths:
     get:
       responses:
         '200': {description: Active project members}
+  /projects/{projectId}/gateway-participants:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      description: Register the authenticated project member's already-authorized local personal gateway as an attributed gateway participant. No provider credentials are uploaded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gatewayId, displayName]
+              properties:
+                gatewayId: {type: string, minLength: 1, maxLength: 256}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+      responses:
+        '201': {description: Gateway participant registered}
+        '403': {description: Caller is not a member of the project}
   /projects/{projectId}/members/{participantId}:
     parameters:
       - $ref: '#/components/parameters/projectId'
