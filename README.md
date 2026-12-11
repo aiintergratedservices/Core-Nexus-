@@ -14,12 +14,13 @@ Core Nexus is a human-owned collaboration platform where people, their personal 
 - `Orchestrator` panel mode: parallel replies, optional critique, coordinator synthesis, disagreement flag.
 - Convergence event log driven only by real orchestration phases.
 - Android Gateway screen can discover, pair, store an encrypted access token, create owner-approved task grants, invoke, and disconnect compatible agents directly.
+- Android Gateway screen discovers and pairs with any compatible personal agent, stores the access token through Android Keystore, creates scoped grants, invokes tasks, and disconnects.
 - GitHub Actions debug APK on `main`, `release/6.0.0-alpha`, and feature branches.
 
 ## Not connected yet
 
 - Live provider APIs (OpenAI, Anthropic, Gemini, xAI, Ollama slots exist but stay disabled and have no network adapter).
-- Personal Agent Gateway reference runtime now exists under `gateway/`: open provider-neutral discovery, owner-approved pairing, scoped grants, complete invocation, replay/rate checks, and revocation. The Android direct pairing/invocation UI is now implemented; shared-room orchestration through a hosted Nexus broker is still pending.
+- Shared-room orchestration through a hosted Nexus broker, durable multi-user collaboration backend, and automatic project-room agent invitations are still pending. The current Android Gateway screen invokes a connected agent directly.
 - Multi-user collaboration backend (schema and OpenAPI exist under `server/`; no hosted runtime yet).
 - Voice/video transport.
 
