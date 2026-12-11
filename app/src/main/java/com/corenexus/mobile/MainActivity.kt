@@ -380,7 +380,7 @@ private fun GatewayScreen() {
                 val found = GatewayClient.discover(gatewayUrl)
                 discovery = found
                 agentName = found.displayName
-                if (capability.isBlank() && found.agentCapabilities.isNotEmpty()) capability = found.agentCapabilities.first()
+                if (found.agentCapabilities.isNotEmpty() && capability !in found.agentCapabilities) capability = found.agentCapabilities.first()
                 if (provider.isBlank() && found.supportedProviders.isNotEmpty() && found.supportedProviders.first() != "*") provider = found.supportedProviders.first()
                 status = "Discovered ${found.displayName} · contract ${found.contractVersion}"
             } },
@@ -447,7 +447,7 @@ private fun GatewayScreen() {
         Button(
             onClick = { runGatewayAction {
                 grantId = GatewayClient.createGrant(gatewayUrl, ownerToken, connectionId, projectId, purpose, capability, provider, model)
-                status = "Created a 24-hour task grant. It is limited to this project, purpose, provider and model."
+                status = "Created a 24-hour task grant. It is limited to this project, purpose and the selected agent capability / route."
             } },
             enabled = ownerToken.length >= 32 && connectionId.isNotBlank() && projectId.isNotBlank() &&
                 purpose.isNotBlank() && (capability.isNotBlank() || (provider.isNotBlank() && model.isNotBlank())) && !busy,
