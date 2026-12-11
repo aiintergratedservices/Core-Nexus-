@@ -32,18 +32,24 @@ Requires Node.js 20 or newer. No third-party npm packages are required.
 2. Configure long random owner and one-time pairing secrets. Do not commit them:
 
 ```sh
-export NEXUS_OWNER_TOKEN="$(openssl rand -hex 32)"
-export NEXUS_PAIRING_CODE="$(openssl rand -hex 16)"
+mkdir -p "$HOME/.config/core-nexus-gateway" "$HOME/.local/share/core-nexus-gateway"
+chmod 700 "$HOME/.config/core-nexus-gateway" "$HOME/.local/share/core-nexus-gateway"
+[ -s "$HOME/.config/core-nexus-gateway/owner.token" ] || openssl rand -hex 32 > "$HOME/.config/core-nexus-gateway/owner.token"
+[ -s "$HOME/.config/core-nexus-gateway/pairing.code" ] || openssl rand -hex 16 > "$HOME/.config/core-nexus-gateway/pairing.code"
+[ -s "$HOME/.config/core-nexus-gateway/state.key" ] || openssl rand -hex 32 > "$HOME/.config/core-nexus-gateway/state.key"
+chmod 600 "$HOME/.config/core-nexus-gateway/"*
+export NEXUS_OWNER_TOKEN="$(cat "$HOME/.config/core-nexus-gateway/owner.token")"
+export NEXUS_PAIRING_CODE="$(cat "$HOME/.config/core-nexus-gateway/pairing.code")"
 export NEXUS_AGENT_ADAPTER="$PWD/gateway/examples/basic-agent.mjs"
 export NEXUS_STATE_FILE="$HOME/.local/share/core-nexus-gateway/state.enc"
-export NEXUS_STATE_KEY="$(openssl rand -hex 32)"
+export NEXUS_STATE_KEY="$(cat "$HOME/.config/core-nexus-gateway/state.key")"
 export NEXUS_GATEWAY_NAME="Example Personal Agent"
 export NEXUS_AGENT_CAPABILITIES="general-assistant,research,coding"
 export NEXUS_SUPPORTED_PROVIDERS="local-echo"
 node gateway/src/cli.mjs
 ```
 
-The included example accepts native capability `general-assistant` without a provider/model name, plus optional provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing. Keep the same state key to preserve existing connections/grants across restarts; to pair a new installation, create a new state file and pairing code or use a future owner-managed pairing-rotation workflow. Store the state key securely and separately from the encrypted state file.
+The included example accepts native capability `general-assistant` without a provider/model name, plus optional provider `local-echo` and model `echo-v1`. Replace the adapter and identifiers with the ones your agent supports. The pairing code is consumed on first successful pairing. Keep the same state key to preserve existing connections/grants across restarts; to pair a new installation, create a new state file and pairing code or use a future owner-managed pairing-rotation workflow. Store the owner token, pairing code, and state key securely. Do not delete or regenerate them while preserving the encrypted state file. The example shell commands keep these values in separate owner-only files under the Termux home directory.
 
 The launcher binds to `127.0.0.1:8787` by default. For remote access, expose it only through a properly configured HTTPS reverse proxy or private network. Do not expose the development pairing code or owner token in logs, URLs, source control, or client-side code.
 
