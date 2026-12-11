@@ -54,7 +54,8 @@ test("discovery is public and exposes no credential material", async (t) => {
   assert.equal(response.status, 200);
   const doc = await response.json();
   assert.equal(doc.contractVersion, "1.0");
-  assert.deepEqual(doc.capabilities, ["provider.invoke"]);
+  assert.deepEqual(doc.capabilities, ["agent.invoke", "provider.invoke"]);
+  assert.deepEqual(doc.agentCapabilities, ["general-assistant"]);
   assert.equal(JSON.stringify(doc).includes(OWNER), false);
   assert.equal(JSON.stringify(doc).includes(PAIR), false);
 });
@@ -222,4 +223,37 @@ test("owner can revoke a paired connection", async (t) => {
     }
   });
   assert.equal(attempt.status, 401);
+});
+
+test("a personal agent can be invoked by capability without a provider brand or model", async (t) => {
+  const { request, paired, calls } = await fixture(t);
+  const grantResponse = await request("/v1/grants", {
+    method: "POST", token: OWNER,
+    body: {
+      connectionId: paired.connectionId,
+      projectId: "project-123",
+      purpose: "Research the selected topic",
+      allowedCapabilities: ["research"],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      maxInvocations: 5
+    }
+  });
+  assert.equal(grantResponse.status, 201);
+  const grant = await grantResponse.json();
+  const response = await request("/v1/invocations", {
+    method: "POST", token: paired.accessToken,
+    body: {
+      requestId: randomUUID(), sentAt: new Date().toISOString(),
+      grantId: grant.grantId, projectId: "project-123",
+      purpose: "Research the selected topic", capability: "research",
+      input: "Research this one selected topic."
+    }
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.capability, "research");
+  assert.equal(result.provider, null);
+  assert.equal(result.model, null);
+  assert.equal(calls[0].capability, "research");
+  assert.equal(calls[0].provider, null);
 });
