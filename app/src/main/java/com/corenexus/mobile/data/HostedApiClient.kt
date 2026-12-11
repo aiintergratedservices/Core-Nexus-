@@ -44,7 +44,8 @@ data class HostedMember(
     val participantId: String,
     val displayName: String,
     val subjectType: String,
-    val role: String
+    val role: String,
+    val externalSubject: String = ""
 )
 
 data class HostedDelegation(
@@ -77,6 +78,17 @@ class HostedApiClient(
         }
     }
 
+    suspend fun registerGatewayParticipant(projectId: String, gatewayId: String, displayName: String): String {
+        requireUuid(projectId)
+        require(gatewayId.isNotBlank() && gatewayId.length <= 256)
+        require(displayName.isNotBlank() && displayName.length <= 120)
+        val response = request(
+            "POST", "/projects/$projectId/gateway-participants",
+            JSONObject().put("gatewayId", gatewayId).put("displayName", displayName)
+        )
+        return response.getString("participantId")
+    }
+
     suspend fun currentParticipant(): HostedParticipant {
         val item = request("GET", "/me").getJSONObject("participant")
         return HostedParticipant(
@@ -97,7 +109,8 @@ class HostedApiClient(
                 participantId = participant.optString("id"),
                 displayName = participant.optString("display_name", "Participant"),
                 subjectType = participant.optString("subject_type", "human"),
-                role = item.optString("role", "contributor")
+                role = item.optString("role", "contributor"),
+                externalSubject = participant.optString("external_subject")
             )
         }
     }
@@ -118,17 +131,44 @@ class HostedApiClient(
         }
     }
 
-    suspend fun postMessage(projectId: String, participantId: String, content: String): HostedMessage {
+    suspend fun postMessage(projectId: String, participantId: String, content: String): HostedMessage =
+        postAttributedMessage(projectId, participantId, content, "human", JSONObject().put("source", "android"))
+
+    suspend fun postAgentMessage(
+        projectId: String,
+        participantId: String,
+        content: String,
+        gatewayId: String,
+        purpose: String
+    ): HostedMessage = postAttributedMessage(
+        projectId,
+        participantId,
+        content,
+        "agent",
+        JSONObject()
+            .put("source", "personal-agent-gateway")
+            .put("gatewayId", gatewayId)
+            .put("purpose", purpose)
+    )
+
+    private suspend fun postAttributedMessage(
+        projectId: String,
+        participantId: String,
+        content: String,
+        kind: String,
+        provenance: JSONObject
+    ): HostedMessage {
         requireUuid(projectId)
         requireUuid(participantId)
+        require(kind == "human" || kind == "agent")
         require(content.isNotBlank() && content.length <= 100_000) { "Message must be 1–100,000 characters." }
         val response = request(
             "POST", "/projects/$projectId/messages",
             JSONObject()
                 .put("participantId", participantId)
-                .put("kind", "human")
+                .put("kind", kind)
                 .put("content", content)
-                .put("provenance", JSONObject().put("source", "android"))
+                .put("provenance", provenance)
         )
         val item = response.getJSONObject("message")
         return HostedMessage(
