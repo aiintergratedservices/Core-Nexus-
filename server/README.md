@@ -16,7 +16,7 @@ This is the first stateless HTTP API layer for the hosted Collective. It is desi
 Configure these in Vercel only after connecting a development Supabase project:
 
 - `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
+- `SUPABASE_PUBLISHABLE_KEY` (preferred) or `SUPABASE_ANON_KEY` (legacy public key)
 
 Do not add `SUPABASE_SERVICE_ROLE_KEY` to this API's runtime environment. The function does not need it.
 

@@ -32,7 +32,7 @@ function stringArray(value: unknown, maxItems = 50, maxItemLength = 256): value 
 
 export function bearerToken(header: string | string[] | undefined): string | null {
   if (typeof header !== "string") return null;
-  const match = /^Bearer\s+([A-Za-z0-9._~+/-]+=*)$/i.exec(header.trim());
+  const match = /^Bearer\s+([A-Za-z0-9._~+/_-]+=*)$/i.exec(header.trim());
   return match?.[1] ?? null;
 }
 
@@ -132,13 +132,13 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
     }
 
     const supabaseUrl = env.SUPABASE_URL;
-    const anonKey = env.SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !anonKey) {
+    const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !publicKey) {
       return reply(res, 503, { error: { code: "BACKEND_NOT_CONFIGURED", message: "The collaboration backend is not configured yet." } });
     }
 
     try {
-      const supabase = makeClient(supabaseUrl, anonKey, {
+      const supabase = makeClient(supabaseUrl, publicKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
         global: { headers: { Authorization: `Bearer ${token}` } }
       });
@@ -196,7 +196,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
           return invalid(res, "participantId, a valid message kind, and content up to 100,000 characters are required.");
         }
         const result = await supabase.from("messages").insert({
-          project_id: match[1], participant_id: body.participantId, kind: body.kind,
+          project_id: match[1], participant_id: body.participantId, kind: String(body.kind),
           content: body.content, provenance: body.provenance ?? {}
         }).select("id,project_id,participant_id,kind,content,provenance,created_at").single();
         if (result.error) return databaseFailure(res, result.error);
@@ -247,7 +247,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
         const result = await supabase.from("project_invitations").insert({
           project_id: match[1], invited_by_owner_id: ownerId,
-          invitee_auth_subject: body.inviteeAuthSubject, role: body.role ?? "contributor",
+          invitee_auth_subject: body.inviteeAuthSubject, role: String(body.role ?? "contributor"),
           expires_at: expiresAt
         }).select("id,project_id,invitee_auth_subject,role,expires_at,created_at").single();
         if (result.error) return databaseFailure(res, result.error);
