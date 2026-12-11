@@ -64,6 +64,43 @@ test("discovery is public and exposes no credential material", async (t) => {
   assert.equal(JSON.stringify(doc).includes(PAIR), false);
 });
 
+test("provider invocation is not advertised or grantable unless the gateway declares provider support", async (t) => {
+  const gateway = createGatewayServer({
+    displayName: "Agent-only Gateway",
+    agentCapabilities: ["general-assistant"],
+    agent: { invoke: async () => "agent-only response" },
+    ownerToken: OWNER,
+    pairingCode: PAIR,
+    requireHttps: false
+  });
+  await new Promise((resolve) => gateway.server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => gateway.close());
+  const origin = `http://127.0.0.1:${gateway.server.address().port}`;
+  const request = (path, { method = "GET", token, body } = {}) => fetch(origin + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const discovery = await request("/.well-known/personal-agent-gateway");
+  assert.deepEqual((await discovery.json()).capabilities, ["agent.invoke"]);
+  const pairedResponse = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: PAIR } });
+  const paired = await pairedResponse.json();
+  const grant = await request("/v1/grants", {
+    method: "POST",
+    token: OWNER,
+    body: {
+      connectionId: paired.connectionId,
+      projectId: "project-123",
+      purpose: "Use only the native agent capability",
+      allowedProviders: ["unadvertised-provider"],
+      allowedModels: ["any-model"],
+      expiresAt: new Date(Date.now() + 60_000).toISOString()
+    }
+  });
+  assert.equal(grant.status, 400);
+  assert.equal((await grant.json()).error.code, "INVALID_GRANT");
+});
+
 test("any provider-neutral agent adapter can receive an explicitly granted invocation", async (t) => {
   const { request, paired, grant, calls } = await fixture(t);
   const requestId = randomUUID();
