@@ -45,7 +45,7 @@ Run: `./gradlew testDebugUnitTest`
 
 - **Universal Personal Agent Gateway reference runtime** (`gateway/`): provider-neutral discovery, owner-approved pairing, expiring bearer tokens, project/task/provider/model-scoped grants, bounded invocations, timestamp/replay checks, rate limits, active-work abort on revocation, and a minimal audit trail. It accepts arbitrary provider/model identifiers and a local agent adapter; no brand-specific adapter is required. Node.js 20+, no third-party runtime dependencies.
 - **Gateway CI**: Node.js 22 conformance tests cover discovery, generic invocation, pairing rejection, project/provider scope, replay protection, stale requests, in-flight revocation, and owner grant revocation.
-- **Android Gateway client** (`data/GatewayClient.kt`, `MainActivity.kt`): discover a compatible gateway, pair with an owner code, store the bearer token through Android Keystore `SecretVault`, create a 24-hour project/task/provider/model grant using the gateway owner token, invoke an approved task, and disconnect. Remote URLs require HTTPS; HTTP is allowed only for loopback testing.
+- **Android Gateway client** (`data/GatewayClient.kt`, `MainActivity.kt`): discover and save multiple compatible gateways, pair each with an owner code, store each bearer token through Android Keystore `SecretVault`, create or register a 24-hour project/task/capability grant, invoke one agent or all authorized saved agents in parallel, and disconnect. Remote URLs require HTTPS; HTTP is allowed only for loopback testing.
 
 ## Not yet implemented
 
