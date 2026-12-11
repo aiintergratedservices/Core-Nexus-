@@ -30,6 +30,21 @@ WHERE project_id = :'shared_project' AND participant_id = :'gateway_participant_
   \quit 1
 \endif
 
+SELECT (
+  SELECT actor_participant_id = :'participant_a'::uuid
+  FROM public.audit_events
+  WHERE event_type = 'gateway.participant.registered'
+    AND resource_id = :'gateway_participant_a'::uuid
+  ORDER BY created_at DESC
+  LIMIT 1
+) AS gateway_audit_actor_is_human \gset
+\if :gateway_audit_actor_is_human
+  \echo PASS: gateway registration audit is attributed to its human owner
+\else
+  \echo FAIL: gateway registration audit actor is incorrect
+  \quit 1
+\endif
+
 INSERT INTO public.project_invitations(project_id, invited_by_owner_id, invitee_auth_subject, role)
 VALUES (:'shared_project', :'owner_a', '22222222-2222-4222-8222-222222222222', 'contributor')
 RETURNING id AS invite_id \gset
@@ -47,6 +62,21 @@ WHERE project_id = :'shared_project' AND participant_id = :'gateway_participant_
   \echo PASS: invited project member can register their own gateway
 \else
   \echo FAIL: invited project member could not register their gateway
+  \quit 1
+\endif
+
+SELECT (
+  SELECT actor_participant_id = :'participant_b'::uuid
+  FROM public.audit_events
+  WHERE event_type = 'gateway.participant.registered'
+    AND resource_id = :'gateway_participant_b'::uuid
+  ORDER BY created_at DESC
+  LIMIT 1
+) AS gateway_b_audit_actor_is_human \gset
+\if :gateway_b_audit_actor_is_human
+  \echo PASS: invited gateway registration is attributed to its human owner
+\else
+  \echo FAIL: invited gateway registration audit actor is incorrect
   \quit 1
 \endif
 
