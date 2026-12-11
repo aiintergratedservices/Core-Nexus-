@@ -123,10 +123,10 @@ test("owner revocation blocks the next invocation", async (t) => {
   assert.equal(invocation.status, 403);
 });
 
-test("rejects unauthenticated invocation and unapproved pairing", async (t) => {
+test("rejects re-pairing and unauthenticated invocation", async (t) => {
   const { request } = await fixture(t);
   const pairing = await request("/v1/pairing/exchange", { method: "POST", body: { pairingCode: "wrong-code" } });
-  assert.equal(pairing.status, 401);
+  assert.equal(pairing.status, 409);
   const invocation = await request("/v1/invocations", { method: "POST", body: {} });
   assert.equal(invocation.status, 401);
 });
