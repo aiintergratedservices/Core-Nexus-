@@ -45,6 +45,7 @@ import com.corenexus.mobile.model.IdentityForm
 import com.corenexus.mobile.model.IdentityPalette
 import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusTheme
+import com.corenexus.mobile.ui.HostedCollaborationScreen
 import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
 import kotlinx.coroutines.launch
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val label: String) {
-    HOME("Home"), ROOM("Collective"), AGENTS("Agents"), IDENTITY("AI Identity"), GATEWAY("Gateway"), VOICE("Voice"), SETTINGS("Settings")
+    HOME("Home"), ROOM("Collective"), AGENTS("Agents"), IDENTITY("AI Identity"), GATEWAY("Gateway"), HOSTED("Hosted"), VOICE("Voice"), SETTINGS("Settings")
 }
 
 private const val UI_PREFS = "core_nexus_ui"
@@ -102,7 +103,7 @@ private fun NexusApp() {
         Scaffold(
             bottomBar = {
                 NavigationBar {
-                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.GATEWAY, Page.VOICE, Page.SETTINGS).forEach { item ->
+                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.GATEWAY, Page.HOSTED, Page.VOICE, Page.SETTINGS).forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
@@ -114,6 +115,7 @@ private fun NexusApp() {
                                         Page.AGENTS -> Icons.Default.Psychology
                                         Page.IDENTITY -> Icons.Default.Face
                                         Page.GATEWAY -> Icons.Default.Hub
+                                        Page.HOSTED -> Icons.Default.Cloud
                                         Page.VOICE -> Icons.Default.Translate
                                         Page.SETTINGS -> Icons.Default.Settings
                                     },
@@ -137,6 +139,7 @@ private fun NexusApp() {
                     Page.AGENTS -> AgentsScreen(runtime)
                     Page.IDENTITY -> IdentityScreen(identity) { next -> identity = next; AgentIdentity.save(context, next) }
                     Page.GATEWAY -> GatewayScreen()
+                    Page.HOSTED -> HostedCollaborationScreen()
                     Page.VOICE -> VoiceScreen(
                         transcription, { transcription = it },
                         translation, { translation = it },
@@ -195,9 +198,10 @@ private fun HomeScreen(onOpen: (Page) -> Unit) = PageColumn(
         }
     }
     Panel("What you can do now", "Run a local multi-agent panel offline, record Accept, Revise, or Reject, and connect compatible personal-agent gateways. Owner-approved agents can contribute to a local room in parallel.")
-    Panel("What is not live yet", "Hosted shared rooms and cross-device sync, direct provider API adapters, and microphone or camera transport are not connected. Personal-agent gateway discovery, pairing, scoped grants, and direct invocation are available in the Gateway tab.")
+    Panel("Hosted collaboration", "The authenticated hosted API and sign-in screen are built. Connect a development Supabase project and deploy the Vercel API before using shared projects; realtime cross-device sync and media transport are still follow-on work.")
     Button(onClick = { onOpen(Page.ROOM) }, modifier = Modifier.fillMaxWidth()) { Text("Open collaboration room") }
     Button(onClick = { onOpen(Page.IDENTITY) }, modifier = Modifier.fillMaxWidth()) { Text("Design your AI identity") }
+    OutlinedButton(onClick = { onOpen(Page.HOSTED) }, modifier = Modifier.fillMaxWidth()) { Text("Open hosted collaboration") }
     OutlinedButton(onClick = { onOpen(Page.SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Theme and provider key") }
 }
 
@@ -831,13 +835,13 @@ private fun VoiceScreen(
     "Universal voice and video",
     "Each person speaks naturally; each listener chooses their language and audio or caption preference."
 ) {
-    Panel("Session consent", "These switches are local UI state only. No microphone or camera is activated in this alpha.")
+    Panel("Session consent", "These are local preference previews. To record per-participant consent, create a hosted voice session in a project room and save your choices there. No microphone or camera is activated in this alpha.")
     ConsentRow("Transcription", transcription, onTranscription)
     ConsentRow("Translation", translation, onTranslation)
     ConsentRow("Speech synthesis", synthesis, onSynthesis)
     ConsentRow("Voice-preserving dubbing (explicit opt-in)", dubbing, onDubbing)
     if (dubbing && !synthesis) Text("Voice-preserving dubbing also requires speech-synthesis consent.", color = MaterialTheme.colorScheme.error)
-    Panel("Per-listener routing", "Translated audio, captions, original audio, speaker attribution, and uncertainty indicators are specified; live media transport is not connected.")
+    Panel("Per-listener routing", "Each listener will choose a target language, translated audio or captions, and whether to hear original audio. Speaker attribution and uncertainty indicators are planned; live media transport is not connected.")
 }
 
 @Composable
@@ -919,8 +923,9 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onO
         }
     }
     Button(onClick = { onOpen(Page.GATEWAY) }, modifier = Modifier.fillMaxWidth()) { Text("Personal Agent Gateway") }
+    OutlinedButton(onClick = { onOpen(Page.HOSTED) }, modifier = Modifier.fillMaxWidth()) { Text("Hosted collaboration") }
     OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
-    Panel("Release status", "6.0.0-alpha.2, versionCode 63. The on-device panel, direct personal-agent gateway pairing/invocation, and live local collaboration hub are available. Hosted realtime rooms, live provider APIs, and voice/video transport are not connected yet.")
+    Panel("Release status", "6.0.0-alpha.3, versionCode 64. Local multi-agent collaboration, visual agent beams, identity design, and hosted sign-in/project/invitation flows are included. Hosted realtime sync, voice/video transport, and live provider APIs remain follow-on work.")
 }

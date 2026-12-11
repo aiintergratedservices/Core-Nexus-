@@ -353,6 +353,17 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { delegation: result.data, revoked: true });
       }
 
+      const voiceProjectMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/voice-sessions$/i);
+      if (voiceProjectMatch && uuid(voiceProjectMatch[1]) && method === "GET") {
+        const result = await supabase.from("voice_sessions")
+          .select("id,project_id,created_at,ended_at")
+          .eq("project_id", voiceProjectMatch[1])
+          .is("ended_at", null)
+          .order("created_at", { ascending: false });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { sessions: result.data ?? [] });
+      }
+
       if (pathname === "/voice/sessions" && method === "POST") {
         if (!uuid(body.projectId)) return invalid(res, "A valid projectId is required.");
         const result = await supabase.from("voice_sessions")

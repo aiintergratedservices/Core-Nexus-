@@ -1,0 +1,788 @@
+package com.corenexus.mobile.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.corenexus.mobile.data.HostedApiClient
+import com.corenexus.mobile.data.GatewayConnectionStore
+import com.corenexus.mobile.data.GatewayRosterInvoker
+import com.corenexus.mobile.data.SavedGatewayConnection
+import com.corenexus.mobile.data.HostedAuthRepository
+import com.corenexus.mobile.data.HostedInvitation
+import com.corenexus.mobile.data.HostedMessage
+import com.corenexus.mobile.data.HostedDelegation
+import com.corenexus.mobile.data.HostedMember
+import com.corenexus.mobile.data.HostedParticipant
+import com.corenexus.mobile.data.HostedProject
+import com.corenexus.mobile.data.HostedSupabase
+import com.corenexus.mobile.data.HostedRoomRealtime
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+private fun HostedDelegation.isCurrentlyActive(): Boolean =
+    revokedAt == null && runCatching { Instant.parse(expiresAt).isAfter(Instant.now()) }.getOrDefault(false)
+
+@Composable
+fun HostedCollaborationScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val supabaseConfigured = HostedSupabase.isConfigured()
+    val apiConfigured = HostedApiClient.isConfigured()
+    val auth = remember(context, supabaseConfigured) {
+        if (supabaseConfigured) runCatching { HostedAuthRepository(context) }.getOrNull() else null
+    }
+    val api = remember(auth, apiConfigured) {
+        if (auth != null && apiConfigured) HostedApiClient(auth.client) else null
+    }
+
+    var authStatus by remember(auth) {
+        mutableStateOf<SessionStatus>(
+            if (auth == null) SessionStatus.NotAuthenticated() else SessionStatus.Initializing
+        )
+    }
+    LaunchedEffect(auth) {
+        if (auth == null) {
+            authStatus = SessionStatus.NotAuthenticated()
+        } else {
+            auth.client.auth.sessionStatus.collect { authStatus = it }
+        }
+    }
+
+    val signedIn = authStatus is SessionStatus.Authenticated
+    val signedInEmail = (authStatus as? SessionStatus.Authenticated)?.session?.user?.email.orEmpty()
+    val signedInUserId = (authStatus as? SessionStatus.Authenticated)?.session?.user?.id.orEmpty()
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    var codeRequested by rememberSaveable { mutableStateOf(false) }
+    var subjectType by rememberSaveable { mutableStateOf("human") }
+    var externalSubject by rememberSaveable { mutableStateOf("") }
+    var projectName by rememberSaveable { mutableStateOf("") }
+    var inviteeSubject by rememberSaveable { mutableStateOf("") }
+    var inviteRole by rememberSaveable { mutableStateOf("contributor") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val projects = remember { mutableStateListOf<HostedProject>() }
+    val invitations = remember { mutableStateListOf<HostedInvitation>() }
+    val roomMessages = remember { mutableStateListOf<HostedMessage>() }
+    val roomMembers = remember { mutableStateListOf<HostedMember>() }
+    val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
+    val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
+    var agentTaskInput by rememberSaveable { mutableStateOf("") }
+    var gatewayRoundStatus by remember { mutableStateOf("") }
+    var voiceSession by remember { mutableStateOf<com.corenexus.mobile.data.HostedVoiceSession?>(null) }
+    var voiceTranscription by rememberSaveable { mutableStateOf(false) }
+    var voiceTranslation by rememberSaveable { mutableStateOf(false) }
+    var voiceSynthesis by rememberSaveable { mutableStateOf(false) }
+    var voiceDubbing by rememberSaveable { mutableStateOf(false) }
+    var voiceConsentStatus by remember { mutableStateOf("") }
+    var delegationPurpose by rememberSaveable { mutableStateOf("Contribute to this shared project") }
+    var realtimeStatus by remember { mutableStateOf("Live updates inactive") }
+    var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
+    var selectedProjectId by rememberSaveable { mutableStateOf("") }
+    var roomDraft by rememberSaveable { mutableStateOf("") }
+    var inviteProjectId by rememberSaveable { mutableStateOf("") }
+
+    suspend fun refreshData() {
+        val client = api ?: return
+        busy = true
+        try {
+            currentParticipant = client.currentParticipant()
+            localGateways.clear()
+            localGateways.addAll(GatewayConnectionStore(context).load())
+            projects.clear()
+            projects.addAll(client.listProjects())
+            invitations.clear()
+            invitations.addAll(client.listPendingInvitations())
+            if (selectedProjectId.isBlank() || projects.none { it.id == selectedProjectId }) {
+                selectedProjectId = projects.firstOrNull()?.id.orEmpty()
+            }
+            if (inviteProjectId.isBlank() || projects.none { it.id == inviteProjectId }) {
+                inviteProjectId = projects.firstOrNull()?.id.orEmpty()
+            }
+            error = null
+        } catch (e: Exception) {
+            error = e.message?.take(240) ?: "Could not refresh hosted collaboration."
+        } finally {
+            busy = false
+        }
+    }
+
+    suspend fun refreshRoom() {
+        val client = api ?: return
+        val projectId = selectedProjectId
+        if (projectId.isBlank()) {
+            roomMessages.clear()
+            roomMembers.clear()
+            roomDelegations.clear()
+            return
+        }
+        try {
+            val nextMessages = client.listMessages(projectId)
+            val nextMembers = client.listMembers(projectId)
+            val nextDelegations = client.listDelegations(projectId)
+            val nextVoiceSessions = client.listVoiceSessions(projectId)
+            roomMessages.clear()
+            roomMessages.addAll(nextMessages)
+            roomMembers.clear()
+            roomMembers.addAll(nextMembers)
+            roomDelegations.clear()
+            roomDelegations.addAll(nextDelegations)
+            if (voiceSession?.id !in nextVoiceSessions.map { it.id }) {
+                voiceSession = nextVoiceSessions.firstOrNull()
+            }
+            error = null
+        } catch (e: Exception) {
+            error = e.message?.take(240) ?: "Could not load the hosted room."
+        }
+    }
+
+    LaunchedEffect(signedIn, api) {
+        if (signedIn && api != null) refreshData()
+    }
+    LaunchedEffect(selectedProjectId, signedIn) {
+        voiceSession = null
+        voiceConsentStatus = ""
+        voiceTranscription = false
+        voiceTranslation = false
+        voiceSynthesis = false
+        voiceDubbing = false
+    }
+
+    LaunchedEffect(selectedProjectId, api, signedIn) {
+        if (signedIn && api != null && selectedProjectId.isNotBlank()) {
+            refreshRoom()
+            realtimeStatus = "Connecting to live room updates…"
+            try {
+                HostedRoomRealtime(HostedSupabase.client(context))
+                    .observeMessages(selectedProjectId) {
+                        realtimeStatus = "Live updates connected"
+                    }
+                    .collect { refreshRoom() }
+            } catch (_: TimeoutCancellationException) {
+                realtimeStatus = "Live updates unavailable; using 5-second refresh"
+                while (true) {
+                    delay(5_000)
+                    refreshRoom()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                realtimeStatus = "Live updates unavailable; using 5-second refresh"
+                while (true) {
+                    delay(5_000)
+                    refreshRoom()
+                }
+            }
+        } else {
+            realtimeStatus = "Live updates inactive"
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("HOSTED COLLABORATION", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text("Shared projects across owners and personal agents", style = MaterialTheme.typography.headlineSmall)
+        Text("Each invitation requires the recipient to sign in and accept. Agent access remains owner-approved and project-scoped.")
+
+        if (!supabaseConfigured || auth == null) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Supabase is not configured", style = MaterialTheme.typography.titleMedium)
+                    Text("Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY through Gradle properties or environment variables. No service-role key belongs in the Android app.")
+                }
+            }
+        } else if (!signedIn) {
+            OutlinedTextField(
+                value = email, onValueChange = { email = it.take(254) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true
+            )
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true; error = null; status = null
+                        try {
+                            auth.requestEmailCode(email)
+                            codeRequested = true
+                            status = "A sign-in code was requested. Check your email."
+                        } catch (e: Exception) {
+                            error = e.message?.take(240) ?: "Could not send the sign-in code."
+                        } finally { busy = false }
+                    }
+                },
+                enabled = !busy && email.contains("@") && email.length <= 254,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Send email sign-in code") }
+            if (codeRequested) {
+                OutlinedTextField(
+                    value = code, onValueChange = { code = it.filter(Char::isDigit).take(12) },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Email verification code") }, singleLine = true
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true; error = null; status = null
+                            try {
+                                auth.verifyEmailCode(email, code)
+                                status = "Signed in. Loading your projects…"
+                            } catch (e: Exception) {
+                                error = e.message?.take(240) ?: "The verification code was not accepted."
+                            } finally { busy = false }
+                        }
+                    },
+                    enabled = !busy && code.length in 6..12,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Verify and sign in") }
+            }
+        } else {
+            Text("Signed in as $signedInEmail", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Your invitation ID: $signedInUserId. Share this ID with someone who wants to invite you to a project.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (!apiConfigured || api == null) {
+                Text("Supabase Auth is configured, but NEXUS_API_BASE_URL is not. Deploy the Vercel API and set its HTTPS origin to enable projects and invitations.")
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        busy = true
+                        try { auth.signOut(); codeRequested = false; code = ""; status = "Signed out." }
+                        catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
+                        finally { busy = false }
+                    }
+                }, enabled = !busy) { Text("Sign out") }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { scope.launch { refreshData() } }, enabled = !busy) { Text("Refresh") }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            busy = true
+                            try { auth.signOut(); projects.clear(); invitations.clear(); codeRequested = false; code = ""; status = "Signed out." }
+                            catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
+                            finally { busy = false }
+                        }
+                    }, enabled = !busy) { Text("Sign out") }
+                }
+                OutlinedTextField(
+                    value = displayName.ifBlank { signedInEmail.substringBefore("@") },
+                    onValueChange = { displayName = it.take(120) },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Display name for accepted invitations") }, singleLine = true
+                )
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Create a shared project", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(value = projectName, onValueChange = { projectName = it.take(120) }, modifier = Modifier.fillMaxWidth(), label = { Text("Project name") }, singleLine = true)
+                        Button(onClick = {
+                            scope.launch {
+                                busy = true; error = null
+                                try {
+                                    val created = api.createProject(projectName)
+                                    projects.add(0, created)
+                                    selectedProjectId = created.id
+                                    inviteProjectId = created.id
+                                    projectName = ""
+                                    status = "Project created. Opening its hosted room…"
+                                    refreshRoom()
+                                } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create project." }
+                                finally { busy = false }
+                            }
+                        }, enabled = !busy && projectName.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Create project") }
+                    }
+                }
+                if (invitations.isNotEmpty()) {
+                    Text("Pending invitations", style = MaterialTheme.typography.titleMedium)
+                    invitations.forEach { invitation ->
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Project invitation · ${invitation.role}", style = MaterialTheme.typography.titleSmall)
+                                Text("Project: ${invitation.projectId}", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("human", "agent", "gateway").forEach { choice ->
+                                        FilterChip(selected = subjectType == choice, onClick = { subjectType = choice }, label = { Text(choice) })
+                                    }
+                                }
+                                if (subjectType != "human") {
+                                    OutlinedTextField(value = externalSubject, onValueChange = { externalSubject = it.take(256) }, modifier = Modifier.fillMaxWidth(), label = { Text("Owner-selected agent/gateway ID") }, singleLine = true)
+                                }
+                                Button(onClick = {
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            api.acceptInvitation(
+                                                invitation.id,
+                                                displayName.ifBlank { signedInEmail.substringBefore("@") },
+                                                subjectType,
+                                                externalSubject.takeIf { subjectType != "human" }
+                                            )
+                                            invitations.remove(invitation)
+                                            status = "Invitation accepted. The project is now in your membership list."
+                                            refreshData()
+                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not accept invitation." }
+                                        finally { busy = false }
+                                    }
+                                }, enabled = !busy && displayName.ifBlank { signedInEmail.substringBefore("@") }.isNotBlank() &&
+                                    (subjectType == "human" || externalSubject.isNotBlank())) { Text("Accept invitation") }
+                            }
+                        }
+                    }
+                }
+                if (projects.isNotEmpty()) {
+                    Text("Your projects", style = MaterialTheme.typography.titleMedium)
+                    projects.forEach { project ->
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(project.name, style = MaterialTheme.typography.titleMedium)
+                                if (project.description.isNotBlank()) Text(project.description)
+                                Text("Project ID: ${project.id}", style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    onClick = { selectedProjectId = project.id },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(if (selectedProjectId == project.id) "Room selected" else "Open hosted room") }
+                            }
+                        }
+                    }
+                } else if (!busy) {
+                    Text("No hosted projects yet. Create one or accept an invitation.")
+                }
+                if (projects.isNotEmpty()) {
+                    Text("Choose project for invitation", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        projects.forEach { project ->
+                            FilterChip(
+                                selected = inviteProjectId == project.id,
+                                onClick = { inviteProjectId = project.id },
+                                label = { Text(project.name.take(18)) }
+                            )
+                        }
+                    }
+                }
+                if (selectedProjectId.isNotBlank()) {
+                    val selectedProject = projects.firstOrNull { it.id == selectedProjectId }
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Hosted room · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
+                            Text("Messages are synchronized through the authenticated API and attributed to their participant identities.", style = MaterialTheme.typography.bodySmall)
+                            Text(realtimeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            OutlinedButton(
+                                onClick = { scope.launch { refreshRoom() } },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Refresh room messages") }
+                            if (roomMessages.isEmpty()) {
+                                Text("No messages in this hosted room yet.")
+                            } else {
+                                roomMessages.takeLast(50).forEach { message ->
+                                    val member = roomMembers.firstOrNull { it.participantId == message.participantId }
+                                    val sender = if (message.participantId == currentParticipant?.id) "You"
+                                        else member?.displayName ?: if (message.kind == "agent") "Connected agent" else "Participant"
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(sender, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                            OutlinedTextField(
+                                value = roomDraft,
+                                onValueChange = { roomDraft = it.take(4_000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Message the shared room") },
+                                minLines = 2,
+                                enabled = !busy
+                            )
+                            HorizontalDivider()
+                            Text("Your connected personal gateways", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Attach a gateway you already authorized. Core Nexus sends the task prompt and approved project/task scope; provider credentials stay inside that gateway. The response is posted as an attributed agent contribution.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (localGateways.isEmpty()) {
+                                Text("No saved personal gateways yet. Connect one in the Personal Agent Gateway screen first.")
+                            } else {
+                                localGateways.forEach { connection ->
+                                    val scopeMatches = connection.grantId.isNotBlank() &&
+                                        connection.projectId == selectedProjectId && connection.purpose.isNotBlank()
+                                    val registered = roomMembers.firstOrNull {
+                                        it.subjectType == "gateway" && it.externalSubject == connection.gatewayId
+                                    }
+                                    val activeGrant = registered?.let { member ->
+                                        roomDelegations.firstOrNull {
+                                            it.participantId == member.participantId &&
+                                                it.purpose == connection.purpose &&
+                                                "contribute" in it.allowedActions &&
+                                                it.isCurrentlyActive()
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(connection.displayName, style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            if (scopeMatches) "Approved gateway task: ${connection.purpose}"
+                                            else "Set an owner-approved gateway grant for this exact project ID and task purpose in Personal Agent Gateway.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (scopeMatches && activeGrant == null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true; error = null
+                                                        try {
+                                                            val participantId = api.registerGatewayParticipant(
+                                                                selectedProjectId,
+                                                                connection.gatewayId,
+                                                                connection.displayName
+                                                            )
+                                                            api.createDelegation(
+                                                                selectedProjectId,
+                                                                participantId,
+                                                                connection.purpose,
+                                                                listOf("contribute"),
+                                                                listOf("selected-project-context"),
+                                                                Instant.now().plus(7, ChronoUnit.DAYS).toString()
+                                                            )
+                                                            refreshRoom()
+                                                            status = "${connection.displayName} is attached and approved for seven-day contributions."
+                                                        } catch (e: Exception) {
+                                                            error = e.message?.take(240) ?: "Could not attach this personal gateway."
+                                                        } finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Attach and approve 7-day contributions") }
+                                        } else if (activeGrant != null) {
+                                            Text("Attached and authorized until ${activeGrant.expiresAt}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                            val readyGateways = localGateways.filter { connection ->
+                                connection.grantId.isNotBlank() &&
+                                    connection.projectId == selectedProjectId &&
+                                    connection.purpose.isNotBlank() &&
+                                    roomMembers.any { member ->
+                                        member.subjectType == "gateway" && member.externalSubject == connection.gatewayId &&
+                                            roomDelegations.any { grant ->
+                                                grant.participantId == member.participantId &&
+                                                    grant.purpose == connection.purpose &&
+                                                    "contribute" in grant.allowedActions &&
+                                                    grant.isCurrentlyActive()
+                                            }
+                                    }
+                            }
+                            OutlinedTextField(
+                                value = agentTaskInput,
+                                onValueChange = { agentTaskInput = it.take(4_000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Task for your connected personal agents") },
+                                minLines = 2,
+                                enabled = !busy
+                            )
+                            if (gatewayRoundStatus.isNotBlank()) {
+                                Text(gatewayRoundStatus, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Button(
+                                onClick = {
+                                    val asked = agentTaskInput.trim()
+                                    val selected = readyGateways.toList()
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            val invoker = GatewayRosterInvoker(context)
+                                            val contributions = selected.groupBy { it.purpose }.flatMap { (purpose, group) ->
+                                                val allowedIds = group.map { it.gatewayId }.toSet()
+                                                invoker.invokeAll(asked, selectedProjectId, purpose)
+                                                    .filter { it.gatewayId in allowedIds && it.status != "skipped" }
+                                            }
+                                            var posted = 0
+                                            var failed = 0
+                                            contributions.forEach { contribution ->
+                                                if (contribution.status == "ok") {
+                                                    val member = roomMembers.firstOrNull {
+                                                        it.subjectType == "gateway" && it.externalSubject == contribution.gatewayId
+                                                    }
+                                                    if (member != null) {
+                                                        val output = if (contribution.output.length <= 100_000) contribution.output
+                                                            else contribution.output.take(99_960) + "\n[Output truncated by Core Nexus]"
+                                                        api.postAgentMessage(
+                                                            selectedProjectId,
+                                                            member.participantId,
+                                                            output,
+                                                            contribution.gatewayId,
+                                                            selected.firstOrNull { it.gatewayId == contribution.gatewayId }?.purpose.orEmpty()
+                                                        )
+                                                        posted++
+                                                    } else failed++
+                                                } else failed++
+                                            }
+                                            refreshRoom()
+                                            gatewayRoundStatus = "Agent round complete: $posted attributed contributions, $failed failed."
+                                            agentTaskInput = ""
+                                        } catch (e: Exception) {
+                                            error = e.message?.take(240) ?: "The personal-agent round failed."
+                                        } finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy && readyGateways.isNotEmpty() && agentTaskInput.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (busy) "Agents responding…" else "Ask authorized personal agents") }
+
+                            val agentMembers = roomMembers.filter { it.subjectType == "agent" || it.subjectType == "gateway" }
+                            if (agentMembers.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Owner-approved agent permissions", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "An agent's own account owner must approve its project-scoped contribution grant. This button succeeds only when you are signed in as that agent owner.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                OutlinedTextField(
+                                    value = delegationPurpose,
+                                    onValueChange = { delegationPurpose = it.take(500) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Purpose of agent access") },
+                                    enabled = !busy
+                                )
+                                agentMembers.forEach { member ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("${member.displayName} · ${member.subjectType}", style = MaterialTheme.typography.labelMedium)
+                                        OutlinedButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    busy = true; error = null
+                                                    try {
+                                                        val expiry = Instant.now().plus(7, ChronoUnit.DAYS).toString()
+                                                        api.createDelegation(
+                                                            selectedProjectId,
+                                                            member.participantId,
+                                                            delegationPurpose,
+                                                            listOf("contribute"),
+                                                            listOf("selected-project-context"),
+                                                            expiry
+                                                        )
+                                                        refreshRoom()
+                                                        status = "Seven-day contribution grant approved for ${member.displayName}."
+                                                    } catch (e: Exception) {
+                                                        error = e.message?.take(240)
+                                                            ?: "Only the agent's own owner can approve this delegation."
+                                                    } finally { busy = false }
+                                                }
+                                            },
+                                            enabled = !busy && delegationPurpose.isNotBlank(),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Approve 7-day contribution access") }
+                                    }
+                                }
+                            }
+                            if (roomDelegations.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Agent grant history", style = MaterialTheme.typography.titleSmall)
+                                roomDelegations.forEach { delegation ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(delegation.purpose, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "Actions: ${delegation.allowedActions.joinToString()} · Expires: ${delegation.expiresAt}",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (delegation.revokedAt == null && !delegation.isCurrentlyActive()) {
+                                            Text("Expired", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                        } else if (delegation.revokedAt == null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true; error = null
+                                                        try {
+                                                            api.revokeDelegation(delegation.id)
+                                                            refreshRoom()
+                                                            status = "Agent delegation revoked."
+                                                        } catch (e: Exception) {
+                                                            error = e.message?.take(240) ?: "Could not revoke delegation."
+                                                        } finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Revoke agent access") }
+                                        } else {
+                                            Text("Revoked", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                            HorizontalDivider()
+                            Text("Multilingual voice and translation consent", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Each participant records their own permissions. These settings are stored for the hosted session; this alpha does not transmit microphone or camera media.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (voiceSession == null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true; error = null
+                                            try {
+                                                voiceSession = api.createVoiceSession(selectedProjectId)
+                                                refreshRoom()
+                                                voiceConsentStatus = "Voice session created. Review each permission and save your consent."
+                                            } catch (e: Exception) {
+                                                error = e.message?.take(240) ?: "Could not create voice session."
+                                            } finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy && currentParticipant != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Create hosted voice session") }
+                            } else {
+                                Text("Session ID: ${voiceSession?.id}", style = MaterialTheme.typography.labelSmall)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Transcription", modifier = Modifier.weight(1f))
+                                    Switch(checked = voiceTranscription, onCheckedChange = { voiceTranscription = it }, enabled = !busy)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Automatic translation", modifier = Modifier.weight(1f))
+                                    Switch(checked = voiceTranslation, onCheckedChange = { voiceTranslation = it }, enabled = !busy)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Speech synthesis", modifier = Modifier.weight(1f))
+                                    Switch(checked = voiceSynthesis, onCheckedChange = {
+                                        voiceSynthesis = it
+                                        if (!it) voiceDubbing = false
+                                    }, enabled = !busy)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Voice-preserving translated dubbing", modifier = Modifier.weight(1f))
+                                    Switch(
+                                        checked = voiceDubbing,
+                                        onCheckedChange = { voiceDubbing = it },
+                                        enabled = !busy && voiceSynthesis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val participant = currentParticipant ?: return@Button
+                                        scope.launch {
+                                            busy = true; error = null
+                                            try {
+                                                api.updateVoiceConsent(
+                                                    voiceSession!!.id,
+                                                    participant.id,
+                                                    voiceTranscription,
+                                                    voiceTranslation,
+                                                    voiceSynthesis,
+                                                    voiceDubbing
+                                                )
+                                                voiceConsentStatus = "Your consent choices were saved for this session."
+                                            } catch (e: Exception) {
+                                                error = e.message?.take(240) ?: "Could not save voice consent."
+                                            } finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy && currentParticipant != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Save my voice consent") }
+                            }
+                            if (voiceConsentStatus.isNotBlank()) {
+                                Text(voiceConsentStatus, style = MaterialTheme.typography.bodySmall)
+                            }
+
+                            Button(
+                                onClick = {
+                                    val participant = currentParticipant
+                                    if (participant == null) {
+                                        error = "Your participant identity is not ready. Refresh the hosted room."
+                                        return@Button
+                                    }
+                                    val text = roomDraft.trim()
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            api.postMessage(selectedProjectId, participant.id, text)
+                                            roomDraft = ""
+                                            refreshRoom()
+                                            status = "Message added to the shared room."
+                                        } catch (e: Exception) {
+                                            error = e.message?.take(240) ?: "Could not send the room message."
+                                        } finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy && roomDraft.isNotBlank() && currentParticipant != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Send message") }
+                        }
+                    }
+                }
+
+                OutlinedTextField(value = inviteeSubject, onValueChange = { inviteeSubject = it.take(64) }, modifier = Modifier.fillMaxWidth(), label = { Text("Invitee Supabase user ID (36-character ID)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = inviteRole == "contributor", onClick = { inviteRole = "contributor" }, label = { Text("Contributor") })
+                    FilterChip(selected = inviteRole == "observer", onClick = { inviteRole = "observer" }, label = { Text("Observer") })
+                }
+                Button(onClick = {
+                    scope.launch {
+                        val project = projects.firstOrNull { it.id == inviteProjectId }
+                        if (project == null) { error = "Choose a project before inviting someone."; return@launch }
+                        busy = true; error = null
+                        try {
+                            api.createInvitation(project.id, inviteeSubject, inviteRole)
+                            inviteeSubject = ""; status = "Invitation created for the selected project."
+                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create invitation." }
+                        finally { busy = false }
+                    }
+                }, enabled = !busy && projects.isNotEmpty() && inviteProjectId.isNotBlank() && inviteeSubject.length == 36, modifier = Modifier.fillMaxWidth()) {
+                    Text("Invite to selected project")
+                }
+            }
+        }
+
+        if (busy) CircularProgressIndicator()
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        Spacer(Modifier.height(12.dp))
+    }
+}
