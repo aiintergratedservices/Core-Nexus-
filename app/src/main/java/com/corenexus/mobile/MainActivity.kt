@@ -320,14 +320,86 @@ private fun AgentRow(agent: AgentConfig, canToggle: Boolean, onEnabled: (Boolean
 }
 
 @Composable
-private fun GatewayScreen() = PageColumn(
-    "Personal Agent Gateway",
-    "Use an assistant's existing provider connections through a secure, owner-approved bridge."
-) {
-    Panel("Pair a compatible assistant", "Capability discovery, one-time owner pairing, short-lived scoped tokens, replay protection, and revocation are required.")
-    Panel("Your provider secrets stay there", "Core Nexus must never read or copy API keys from your assistant's environment.")
-    Panel("Compatibility", "Only assistants implementing the published Gateway contract and passing conformance tests can connect.")
-    Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
+private fun GatewayScreen() {
+    val context = LocalContext.current
+    val client = remember(context) { com.corenexus.mobile.data.PersonalAgentGatewayClient(context) }
+    val scope = rememberCoroutineScope()
+    var gatewayUrl by rememberSaveable { mutableStateOf("") }
+    var pairingCode by rememberSaveable { mutableStateOf("") }
+    var discovery by remember { mutableStateOf<com.corenexus.mobile.data.GatewayDiscovery?>(null) }
+    var connection by remember { mutableStateOf(client.connectionSummary().orEmpty()) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    PageColumn(
+        "Personal Agent Gateway",
+        "Connect Kortana or any compatible personal assistant. Provider secrets stay inside that assistant."
+    ) {
+        OutlinedTextField(
+            value = gatewayUrl, onValueChange = { gatewayUrl = it.take(300) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Gateway URL (HTTPS required remotely)") },
+            placeholder = { Text("https://my-agent.example") }
+        )
+        Button(
+            onClick = {
+                busy = true
+                status = "Discovering capabilities…"
+                scope.launch {
+                    val result = runCatching {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.discover(gatewayUrl) }
+                    }
+                    result.onSuccess { discovery = it; status = "Compatible contract discovered." }
+                        .onFailure { status = it.message ?: "Discovery failed." }
+                    busy = false
+                }
+            },
+            enabled = gatewayUrl.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Connecting…" else "Discover assistant") }
+
+        discovery?.let { agent ->
+            Panel(agent.displayName, "Gateway ID: ${agent.gatewayId}\nContract: ${agent.contractVersion}\nCapabilities: ${agent.capabilities.joinToString().ifBlank { "none advertised" }}\nProviders: ${agent.supportedProviders.joinToString().ifBlank { "not listed" }}")
+            OutlinedTextField(
+                value = pairingCode, onValueChange = { pairingCode = it.take(128) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Owner-approved one-time pairing code") }
+            )
+            Button(
+                onClick = {
+                    busy = true
+                    status = "Exchanging owner-approved pairing code…"
+                    scope.launch {
+                        val result = runCatching {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { client.pair(gatewayUrl, pairingCode) }
+                        }
+                        result.onSuccess {
+                            connection = "Paired · connection ${it.connectionId} · expires ${it.expiresAt}"
+                            pairingCode = ""
+                            status = "Paired. The access token is encrypted in Android Keystore."
+                        }.onFailure { status = it.message ?: "Pairing failed." }
+                        busy = false
+                    }
+                },
+                enabled = pairingCode.isNotBlank() && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Pair this device") }
+        }
+
+        if (connection.isNotBlank()) {
+            Panel("Connected assistant", connection)
+            OutlinedButton(onClick = {
+                client.disconnectLocally()
+                connection = ""
+                status = "Local token removed. Revoke the connection at the gateway owner as well."
+            }, modifier = Modifier.fillMaxWidth()) { Text("Disconnect this device") }
+        }
+        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary)
+        Panel("Permission boundary", "Pairing alone does not authorize model calls. Each project task still requires a separate owner-created grant. Nexus never receives provider API keys or unrestricted private memory.")
+        Panel("Independent builders welcome", "Any self-hosted, open-source, experimental, or custom assistant can implement the published contract. Brand names are not an allowlist.")
+        Text("Gateway contract: docs/GATEWAY-CONTRACT.md", style = MaterialTheme.typography.labelMedium)
+        Text("Alpha limitation: this screen discovers and pairs. Project grant creation and live agent invocation are the next integration step.", style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
