@@ -85,7 +85,7 @@ private fun NexusApp() {
         Scaffold(
             bottomBar = {
                 NavigationBar {
-                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.GATEWAY, Page.VOICE, Page.SETTINGS).forEach { item ->
+                    listOf(Page.HOME, Page.ROOM, Page.AGENTS, Page.IDENTITY, Page.SETTINGS).forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
@@ -129,7 +129,7 @@ private fun NexusApp() {
                     Page.SETTINGS -> SettingsScreen(theme = theme, onTheme = {
                         theme = it
                         saveTheme(context, it)
-                    })
+                    }, onOpen = { page = it })
                 }
             }
         }
@@ -418,7 +418,7 @@ private fun IdentityScreen(identity: AgentIdentity, onIdentity: (AgentIdentity) 
 }
 
 @Composable
-private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = PageColumn(
+private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onOpen: (Page) -> Unit) = PageColumn(
     "Appearance and control",
     "Choose a visual identity. A saved provider key stays on this device and is not used by the offline panel."
 ) {
@@ -428,6 +428,8 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit) = P
             Text(choice.label)
         }
     }
+    Button(onClick = { onOpen(Page.GATEWAY) }, modifier = Modifier.fillMaxWidth()) { Text("Personal Agent Gateway") }
+    OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
     Panel("Release status", "6.0 alpha, versionCode 62. The on-device panel works. Gateways, remote rooms, and live voice are not enabled.")
