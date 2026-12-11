@@ -3,7 +3,6 @@ package com.corenexus.mobile.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import org.json.JSONObject
 
 class GatewayClientTest {
     @Test
@@ -38,13 +37,14 @@ class GatewayClientTest {
     }
     @Test
     fun acceptsOnlyCompleteVersionOneGatewayDiscovery() {
-        val discovery = GatewayClient.parseDiscoveryDocument(
-            JSONObject()
-                .put("contractVersion", "1.0")
-                .put("gatewayId", "agent-123")
-                .put("displayName", "Independent Agent")
-                .put("capabilities", org.json.JSONArray().put("agent.invoke"))
-                .put("agentCapabilities", org.json.JSONArray().put("research"))
+        val discovery = GatewayClient.buildDiscoveryDocument(
+            version = "1.0",
+            gatewayId = "agent-123",
+            displayName = "Independent Agent",
+            capabilities = listOf("agent.invoke"),
+            agentCapabilities = listOf("research"),
+            supportedProviders = emptyList(),
+            supportedModels = emptyList()
         )
         assertEquals("agent-123", discovery.gatewayId)
         assertEquals("Independent Agent", discovery.displayName)
@@ -55,13 +55,13 @@ class GatewayClientTest {
     @Test
     fun rejectsUnsupportedOrIncompleteGatewayDiscovery() {
         assertThrows(GatewayException::class.java) {
-            GatewayClient.parseDiscoveryDocument(
-                JSONObject().put("contractVersion", "2.0").put("gatewayId", "agent").put("displayName", "Agent")
+            GatewayClient.buildDiscoveryDocument(
+                "2.0", "agent", "Agent", emptyList(), emptyList(), emptyList(), emptyList()
             )
         }
         assertThrows(GatewayException::class.java) {
-            GatewayClient.parseDiscoveryDocument(
-                JSONObject().put("contractVersion", "1.0").put("displayName", "Agent")
+            GatewayClient.buildDiscoveryDocument(
+                "1.0", "", "Agent", emptyList(), emptyList(), emptyList(), emptyList()
             )
         }
     }
