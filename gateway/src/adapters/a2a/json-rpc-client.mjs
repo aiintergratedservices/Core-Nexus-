@@ -90,7 +90,7 @@ export class A2AJsonRpcClient {
     try {
       const response = await fetchImpl(url, {
         method: "GET",
-        headers: { accept: "application/json" },
+        headers: { accept: "application/json", ...(options.authorization ? { authorization: validateA2AAuthorization(options.authorization) } : {}) },
         redirect: "error",
         signal: controller.signal
       });
