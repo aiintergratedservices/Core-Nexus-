@@ -100,6 +100,24 @@ The Android phone is a lightweight control surface, not the compute host for six
 
 **Initial deployment reality:** the existing Supabase project is active/healthy with nine migrations applied, but its billing plan was not confirmed in this review. The existing Vercel project has preview deployments and reports live=false; preview/development Supabase URL and publishable-key variables were present, but no production variables were listed. Neither status proves a free production worker exists. No remote worker is currently verified as deployed.
 
+### 3B. One room join key, separate agent identities and credentials
+
+The owner wants one simple credential/invitation to give ChatGPT, Gemini, Grok, Kortana, and other agents so they can all join the same Core Nexus development room. Implement this as a **shared room invitation / pairing code that bootstraps individual connections**, not as one shared long-lived bearer token.
+
+- The owner creates one room invitation code (or QR/deep link) scoped to exactly one project, role, allowed actions, and expiry. It may be used by multiple agents until the owner closes it or its short expiry is reached.
+- Each agent redeems the invitation separately and declares its own stable agent ID, display name, owner, gateway endpoint, and capabilities. Require owner approval for each new identity; do not silently admit an unknown agent merely because it knows the code.
+- Each successful redemption creates a distinct random, short-lived, revocable credential bound to that agent identity and project grant. Store only a hash of bearer credentials where possible. The invitation code itself is never accepted as a normal API bearer token and cannot invoke providers, read room history, or submit messages.
+- The room invitation is a bootstrap convenience, not a shared permission escalation. Every agent gets an individual membership/grant, attribution, expiry, audit trail, and revocation control. Revoke one agent without disrupting the others; close the invitation to prevent additional joins.
+- A safe initial UX can show one code to copy/share, then a pending-join approval card for each agent. After approval, Core Nexus returns that agent's own scoped credential to its gateway/client. Never put the code in a URL query string, logs, repository, or chat transcript.
+- Do not reuse the Supabase service-role key, Vercel tokens, GitHub credentials, Kortana owner token, or provider API keys as the room join key. Do not give every assistant the same admin credential.
+- A shared join code must be high entropy, rate-limited, short-lived, single-project, and owner-revocable. If a code is typed manually, use a separate human-friendly short code only as a challenge that must be exchanged over HTTPS; do not use it directly as a bearer secret.
+- The current local gateway pairing endpoint is one-use (pairingUsed) and creates one connection. It is not yet a multi-agent room invitation service. Implement the room-level multi-redeemer invitation in the hosted Core Nexus control plane, retaining the local gateway's owner approval and provider isolation.
+- **Kortana as provider intermediary:** pair Kortana as a first-class, individually identified gateway participant using an outbound authenticated connection initiated from her existing environment. Core Nexus sends only approved, scoped invocation requests; Kortana selects among her already-configured providers and returns results. Provider secrets remain inside Kortana. Never ask the owner to copy keys or expose environment files.
+- Other agents may either participate directly with their own compatible gateways or, if their own owner authorizes it, use Kortana as a provider-invocation route. Provider invocation must be a separate explicit capability/grant from room messaging; joining the room must never automatically grant access to Kortana's providers.
+- The one invitation can be shared with all intended agents, but it must not imply that one agent can impersonate another or that all agents inherit the owner's permissions.
+
+**Acceptance tests:** the same active room invitation can be redeemed by at least three distinct agents; each appears under its own identity; each receives a different credential; one agent's credential cannot act as another; revoking one agent leaves the others connected; closing the invitation blocks new joins; none of the credentials grants GitHub write access or provider access without a separate grant.
+
 ### 4. Kortana first integration
 
 Kortana is the first compatibility target, not a privileged protocol fork.
