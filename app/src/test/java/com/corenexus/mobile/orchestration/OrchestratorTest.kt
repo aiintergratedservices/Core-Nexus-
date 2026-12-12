@@ -6,6 +6,7 @@ import com.corenexus.mobile.data.ProviderResult
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,6 +91,45 @@ class OrchestratorTest {
         assertEquals("test-model", turn.modelId)
         assertTrue(turn.result is ProviderResult.Success)
         assertEquals("live adapter result", (turn.result as ProviderResult.Success).text)
+    }
+
+
+    @Test
+    fun runManyExecutesProvidersConcurrentlyAndPreservesAttributionOrder() = runTest {
+        var active = 0
+        var maxActive = 0
+        val invocations = (1..3).map { index ->
+            val provider = object : AiProvider {
+                override val providerId = "provider-$index"
+                override val modelId = "model-$index"
+                override suspend fun complete(request: ProviderRequest): ProviderResult {
+                    assertEquals("compare these options", request.prompt)
+                    active += 1
+                    maxActive = maxOf(maxActive, active)
+                    delay(10)
+                    active -= 1
+                    return ProviderResult.Success(
+                        providerId = providerId,
+                        modelId = modelId,
+                        elapsedMs = 10,
+                        text = "reply-$index"
+                    )
+                }
+            }
+            Orchestrator.ProviderInvocation(
+                provider = provider,
+                request = ProviderRequest("test-key", "compare these options"),
+                agentId = "agent-$index",
+                displayName = "Assistant $index"
+            )
+        }
+
+        val turns = Orchestrator().runMany(invocations)
+
+        assertEquals(3, maxActive)
+        assertEquals(listOf("agent-1", "agent-2", "agent-3"), turns.map { it.agentId })
+        assertEquals(listOf("Assistant 1", "Assistant 2", "Assistant 3"), turns.map { it.displayName })
+        assertEquals(listOf("reply-1", "reply-2", "reply-3"), turns.map { (it.result as ProviderResult.Success).text })
     }
 
 }

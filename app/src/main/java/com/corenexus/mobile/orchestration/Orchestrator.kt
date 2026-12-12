@@ -29,6 +29,13 @@ class Orchestrator(
         val provider: AiProvider
     )
 
+    data class ProviderInvocation(
+        val provider: AiProvider,
+        val request: ProviderRequest,
+        val agentId: String,
+        val displayName: String
+    )
+
     data class AgentTurn(
         val agentId: String,
         val displayName: String,
@@ -43,6 +50,31 @@ class Orchestrator(
         agentId: String = "primary",
         displayName: String = provider.providerId
     ): AgentTurn = runAgent(AgentSpec(agentId, displayName, provider), request)
+
+
+    /**
+     * Execute a bounded set of live providers concurrently.
+     * Results preserve invocation order and each provider's attribution.
+     */
+    suspend fun runMany(invocations: List<ProviderInvocation>): List<AgentTurn> {
+        require(invocations.isNotEmpty()) { "At least one provider is required" }
+        require(invocations.size <= 8) { "At most eight providers may run in one panel" }
+        require(invocations.map { it.agentId }.distinct().size == invocations.size) {
+            "Provider invocation agent IDs must be unique"
+        }
+        return coroutineScope {
+            invocations.map { invocation ->
+                async {
+                    runSingle(
+                        provider = invocation.provider,
+                        request = invocation.request,
+                        agentId = invocation.agentId,
+                        displayName = invocation.displayName
+                    )
+                }
+            }.awaitAll()
+        }
+    }
 
     suspend fun runAgent(spec: AgentSpec, request: ProviderRequest): AgentTurn {
         val outcome = spec.provider.complete(request)
