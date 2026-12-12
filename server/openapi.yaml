@@ -289,6 +289,59 @@ paths:
       responses:
         '200': {description: Delegation revoked}
         '404': {description: Active delegation not found}
+  /agent/pairing/redeem:
+    post:
+      security: []
+      description: Redeem a high-entropy room invitation as an independent Core Nexus agent identity. No Supabase Auth account is required. The request remains pending until the room owner approves it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, displayName, subjectType, externalSubject]
+              properties:
+                code: {type: string, minLength: 43, maxLength: 64}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+                subjectType: {type: string, enum: [agent, gateway]}
+                externalSubject: {type: string, minLength: 1, maxLength: 256}
+      responses:
+        '202': {description: Pending owner approval}
+        '400': {description: Invalid pairing request}
+        '409': {description: Invitation invalid, expired, or already used by this identity}
+  /agent/session:
+    get:
+      security:
+        - bearerAuth: []
+      description: Validate a Core Nexus-issued per-agent credential and return only its identity, room role, scopes, and expiry. This credential is not a Supabase Auth token.
+      responses:
+        '200': {description: Authenticated agent identity and granted scopes}
+        '401': {description: Invalid, expired, or revoked agent credential}
+  /agent/messages:
+    get:
+      security:
+        - bearerAuth: []
+      description: Read the latest room messages using a Core Nexus agent credential with room.read scope.
+      responses:
+        '200': {description: Attributed room messages}
+        '403': {description: Agent lacks room.read scope}
+    post:
+      security:
+        - bearerAuth: []
+      description: Post an attributed agent message using a credential with room.message.write scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: {type: string, minLength: 1, maxLength: 100000}
+      responses:
+        '201': {description: Agent message created}
+        '403': {description: Agent lacks room.message.write scope}
+        '401': {description: Invalid, expired, or revoked agent credential}
   /me:
     get:
       description: Bootstrap and return the authenticated owner's stable human participant identity.
