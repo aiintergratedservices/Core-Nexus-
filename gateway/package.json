@@ -4,10 +4,13 @@
   "private": false,
   "type": "module",
   "description": "Provider-neutral, owner-approved gateway contract and reference runtime for personal AI agents.",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/cli.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "validate:adapter": "node src/adapters/validate-cli.mjs"
   },
   "license": "Apache-2.0"
 }
