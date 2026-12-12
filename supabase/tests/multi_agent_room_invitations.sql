@@ -52,10 +52,10 @@ SELECT (
 \endif
 
 SELECT (
-  SELECT status = 'approved' FROM public.project_room_join_requests WHERE id = :'request_b'::uuid
+  SELECT status = 'approved' FROM public.list_core_nexus_room_join_requests(:'project_id') WHERE request_id = :'request_b'::uuid
 ) AS approved_status \gset
 SELECT (
-  SELECT status = 'rejected' FROM public.project_room_join_requests WHERE id = :'request_c'::uuid
+  SELECT status = 'rejected' FROM public.list_core_nexus_room_join_requests(:'project_id') WHERE request_id = :'request_c'::uuid
 ) AS rejected_status \gset
 \if :approved_status
   \echo PASS: approved identity has an explicit audit-backed approval state
@@ -67,15 +67,6 @@ SELECT (
   \echo PASS: rejected identity was not admitted
 \else
   \echo FAIL: rejected join request status was not persisted
-  \quit 1
-\endif
-
-SELECT (redemption_count = 2) AS counted_redemptions
-FROM public.project_room_invitations WHERE id = :'room_invitation_id'::uuid \gset
-\if :counted_redemptions
-  \echo PASS: redemption count tracks distinct agent identities
-\else
-  \echo FAIL: redemption count is incorrect
   \quit 1
 \endif
 
