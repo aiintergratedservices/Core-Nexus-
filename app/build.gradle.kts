@@ -16,8 +16,8 @@ android {
         applicationId = "com.corenexus.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 68
-        versionName = "6.0.0-alpha.7"
+        versionCode = 69
+        versionName = "6.0.0-alpha.7.1"
         buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", buildConfigString(supabasePublishableKey))
         buildConfigField("String", "NEXUS_API_BASE_URL", buildConfigString(nexusApiBaseUrl))
