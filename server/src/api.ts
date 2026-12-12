@@ -403,6 +403,17 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { invitationId: roomInviteRevokeMatch[2], revoked: true });
       }
 
+      const agentCredentialRevokeMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/agent-credentials\\/([0-9a-f-]+)\\/revoke$/i);
+      if (agentCredentialRevokeMatch && uuid(agentCredentialRevokeMatch[1]) && uuid(agentCredentialRevokeMatch[2]) && method === "POST") {
+        const result = await supabase.rpc("revoke_core_nexus_agent_credential", {
+          p_project_id: agentCredentialRevokeMatch[1],
+          p_credential_id: agentCredentialRevokeMatch[2]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (result.data !== true) return reply(res, 404, { error: { code: "AGENT_CREDENTIAL_NOT_FOUND", message: "No active agent credential was found." } });
+        return reply(res, 200, { credentialId: agentCredentialRevokeMatch[2], revoked: true });
+      }
+
       if (pathname === "/projects" && method === "GET") {
         const result = await supabase.from("projects")
           .select("id,name,description,created_at,archived_at")
