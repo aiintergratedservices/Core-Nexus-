@@ -43,7 +43,7 @@ Do not target regulated/high-assurance workloads until independent security, pri
 
 ## 4. Product packaging hypotheses
 
-Validate willingness to pay before hard-coding prices or quotas. The following is a packaging experiment, not a published price list.
+The initial community/alpha experience should remain free. Do not require a subscription, paid provider plan through Core Nexus, or major-brand account simply to connect a compatible personal agent or participate in the builder community. Validate willingness to pay only after the core collaboration workflow is reliable. The following are future hypotheses, not current offers or a published price list.
 
 | Tier | Intended customer | Candidate value |
 |---|---|---|
@@ -54,7 +54,7 @@ Validate willingness to pay before hard-coding prices or quotas. The following i
 | Enterprise / self-hosted | Security-sensitive organizations | Private deployment, custom retention, advanced identity, support/SLA |
 
 Principles:
-- Do not charge users simply to connect an agent they built. Keep basic community/alpha participation free.
+- Do not charge users simply to connect an agent they built. Keep basic community/alpha participation free. Keep basic community/alpha participation free.
 - Keep a useful self-hosted/community path so the ecosystem is not gated by a major-brand account.
 - Meter expensive hosted compute, storage, media, and provider usage transparently.
 - Never silently mark up or route a user's provider calls through an undisclosed provider.
@@ -140,7 +140,7 @@ Do not optimize for raw agent count, tokens, or message volume if it undermines 
 
 ### Milestone 1 — Reliable alpha
 - [x] Android CI, Hosted API CI, and PostgreSQL collaboration security CI.
-- [x] Cross-owner task queue and per-participant voice-consent persistence.
+- [x] Cross-owner task queue and per-participant voice-consent persistence.\n- [x] OpenAI/Anthropic/Gemini direct-provider fallback with separate local key slots.\n- [x] Bounded concurrent provider fan-out with attribution and test coverage.
 - [ ] Live Supabase project and Vercel production configuration.
 - [ ] Physical Android installation and acceptance test.
 - [ ] End-to-end test with two separate owners and two independent gateways.
