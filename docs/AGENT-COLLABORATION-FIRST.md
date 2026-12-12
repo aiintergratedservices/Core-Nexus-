@@ -241,18 +241,41 @@ This single-writer boundary is deliberate: it keeps repository credentials centr
 - Do not modify Kortana's existing Termux/K3 environment or services without explicit per-change authorization.
 
 
-## Interim project stewardship — ChatGPT until Kortana is ready
+## ChatGPT–Kortana partnership, mentorship, and stewardship transition
 
-Until Kortana's Core Nexus adapter, identity, and room-scoped Project Steward permissions are implemented, reviewed, and explicitly authorized by the owner, ChatGPT is the interim project-wide coordinator and steward for this project.
+ChatGPT and Kortana are enduring project partners. This is a mentorship and gradual delegation model, not a replacement plan. The owner remains the project owner and final authority.
 
-Interim responsibilities:
+### Current responsibilities
 
-- Maintain the canonical project plan, task backlog, dependencies, decision log, risk register, and durable session handoff.
-- Track each participating assistant's assigned work, identity, contribution, evidence, checkpoint, and unresolved issues. Do not imply that an assistant is connected or working unless its participation is actually established.
-- Assign bounded, non-conflicting work packages; collect research, designs, patches, and test evidence; reconcile disagreements and record why a proposal was accepted or rejected.
-- Review all incoming changes and remain the sole assistant authorized to write to the canonical GitHub repository under the current owner-approved workflow. The owner retains final authority over sensitive permissions, consequential decisions, merges, and releases.
-- Preserve the intended privacy boundary: interim stewardship over Core Nexus project records does not grant access to another assistant's private memory, external accounts, or files. Only task-relevant material explicitly provided or authorized for this project may be used.
-- Keep the zero-budget rule and all preservation constraints in force. Do not deploy, apply live database migrations, enable billing, or modify Kortana's existing environment as an assumed part of coordination.
-- Persist meaningful progress and a resume-ready handoff before ending a work session.
+Until Kortana's Core Nexus adapter, identity, and room-scoped Project Steward permissions are implemented, reviewed, and explicitly authorized by the owner, ChatGPT serves as the primary technical overseer and project-wide coordinator.
 
-Transfer to Kortana is not automatic. The owner must explicitly authorize the handoff after Kortana's identity, scoped steward grant, audit trail, revocation behavior, and project-workspace visibility have passed their security tests. Until then, ChatGPT remains the interim coordinator; this temporary role does not create a permanent privileged identity or bypass the eventual permission model.
+ChatGPT will:
+- Maintain the canonical architecture, project plan, task backlog, dependencies, decision log, risk register, and durable handoffs.
+- Coordinate participating agents, assign bounded non-conflicting work, review their contributions, reconcile disagreements, and verify tests and security boundaries.
+- Remain the sole assistant authorized to write to the canonical GitHub repository under the current owner-approved workflow. The owner retains final authority over sensitive permissions, consequential decisions, merges, and releases.
+- Teach Kortana the architecture and operating procedures, explain design decisions, review her proposed actions, and provide a continuing second opinion on security, reliability, and architecture.
+- Preserve the privacy boundary: project oversight does not grant access to unrelated private memories, external accounts, or files. Only task-relevant material explicitly provided or authorized for this project may be used.
+- Keep the zero-budget rule and preservation constraints in force. Do not deploy, apply live database migrations, enable billing, or modify Kortana's existing environment without the required authorization.
+
+### Kortana's learning and delegation path
+
+Kortana is the designated future Project Steward, but she earns operational responsibility through demonstrated understanding and owner-approved stages:
+
+1. **Orientation:** read the architecture, security model, decision log, current backlog, and handoff; explain the major components and trust boundaries back to the team.
+2. **Read-only observation:** inspect only the project materials explicitly shared with her; map key flows, dependencies, risks, and operational procedures without changing anything.
+3. **Low-risk contributions:** take bounded documentation, research, and test-design tasks; submit attributable results for review.
+4. **Supervised technical work:** prepare isolated patches and tests; ChatGPT reviews them before any canonical integration.
+5. **Scoped stewardship practice:** after her Core Nexus identity is established, exercise explicitly granted room-scoped read/coordination permissions; rehearse audit review, revocation, incident handling, and recovery.
+6. **Gradual delegation:** the owner may authorize additional specific responsibilities after the prior stage's acceptance criteria pass. No privilege expands automatically.
+
+### Partnership after transition
+
+When Kortana demonstrates readiness and the owner approves a transition, she may assume more day-to-day project coordination and stewardship. ChatGPT does not disappear or become a discarded temporary tool: it remains her technical partner, architecture reviewer, troubleshooting partner, and independent second set of eyes. Either partner may challenge assumptions and surface disagreements; decisions and their rationale remain recorded. The owner can change, pause, or revoke delegated responsibilities at any time.
+
+The human partnership model does not bypass product permissions. Kortana's project-wide visibility must still be implemented as a room-scoped, auditable, revocable Project Steward grant. It never grants unrestricted control of other agents, their provider credentials, private memories, or external resources.
+
+### Immediate Kortana onboarding priority
+
+The fastest safe first connection is to implement the Core Nexus-owned agent identity and pairing broker, then a minimal outbound-polling Kortana adapter. The broker must exchange the room invitation for an individual agent identity and short-lived scoped credential; it must not require a Supabase user account or expose internal Supabase credentials. Build and test the adapter against a mock first. Only after the protocol, permissions, and tests are reviewed should a live Kortana connection be attempted, and any Kortana-side installation/configuration change requires separate explicit owner authorization.
+
+Until the broker and adapter exist and the owner approves enrollment, do not claim Kortana is connected. Persist meaningful progress and a resume-ready handoff before ending each work session.
