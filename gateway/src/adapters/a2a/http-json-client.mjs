@@ -156,7 +156,7 @@ export class A2AHttpJsonClient {
     try {
       const response = await fetchImpl(url, {
         method: "GET",
-        headers: { accept: "application/a2a+json, application/json" },
+        headers: { accept: "application/a2a+json, application/json", ...(options.authorization ? { authorization: validateA2AAuthorization(options.authorization) } : {}) },
         redirect: "error",
         signal: controller.signal
       });
