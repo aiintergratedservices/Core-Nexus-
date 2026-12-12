@@ -1,0 +1,24 @@
+{
+  "suiteVersion": "0.1.0",
+  "contractVersion": "1.0",
+  "cases": [
+    {"id":"manifest.schema.valid.webhook","category":"manifest","expected":"pass","description":"Accept the minimal signed webhook manifest."},
+    {"id":"manifest.schema.valid.manual","category":"manifest","expected":"pass","description":"Accept the explicit manual relay manifest."},
+    {"id":"manifest.security.owner-approval-required","category":"security","expected":"reject","description":"Reject any adapter that does not require owner approval."},
+    {"id":"manifest.security.tls-required","category":"security","expected":"reject","description":"Reject remote adapters that do not require TLS."},
+    {"id":"manifest.security.selected-context-only","category":"privacy","expected":"reject","description":"Reject adapters that permit implicit wholesale memory sharing."},
+    {"id":"capability.unknown-deny","category":"authorization","expected":"deny","description":"Unknown capability identifiers never authorize an operation."},
+    {"id":"capability.intersection-limited-mode","category":"negotiation","expected":"limited","description":"Expose only features common to adapter, server, grant, project policy, and task."},
+    {"id":"auth.owner-approval","category":"authorization","expected":"require-approval","description":"No connector becomes active before explicit owner approval."},
+    {"id":"grant.project-purpose-binding","category":"authorization","expected":"deny-cross-scope","description":"Reject invocation outside exact project and purpose grant."},
+    {"id":"grant.expiry-revocation","category":"authorization","expected":"deny","description":"Expired or revoked grants cannot start or complete a task."},
+    {"id":"request.replay","category":"security","expected":"reject","description":"Duplicate request identifiers cannot cause duplicate task execution."},
+    {"id":"transport.redirect-token-leak","category":"security","expected":"reject","description":"Do not follow redirects while carrying bearer credentials."},
+    {"id":"transport.ssrf-private-address","category":"security","expected":"reject","description":"Remote adapter cannot target loopback, link-local, or private infrastructure unless an explicitly approved local adapter policy applies."},
+    {"id":"payload.input-output-bounds","category":"security","expected":"reject","description":"Reject oversized requests and outputs before resource exhaustion."},
+    {"id":"privacy.private-memory-default","category":"privacy","expected":"deny","description":"Private memory is never implicitly included in a task."},
+    {"id":"attribution.owner-agent-protocol","category":"audit","expected":"preserve","description":"Every event preserves verified owner, agent, adapter, protocol, project, and task attribution."},
+    {"id":"manual-relay.explicit-human-step","category":"ux","expected":"manual-only","description":"Manual relay must require human copy/import and must not claim autonomous connectivity."},
+    {"id":"limited-mode.unsupported-media-hidden","category":"ux","expected":"hide-unsupported","description":"Do not expose unsupported image, audio, or video actions."}
+  ]
+}
