@@ -79,6 +79,7 @@ Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`]
 ## Key documentation
 
 - [AI assistant onboarding](docs/AI-ASSISTANT-ONBOARDING.md)
+- [ChatGPT Action and assistant room setup](docs/CHATGPT-AGENT-ROOM-SETUP.md)
 - [Project operating mode](docs/PROJECT-OPERATING-MODE.md)
 - [6.0 roadmap](docs/6.0-ROADMAP.md)
 - [Current session handoff](docs/SESSION-HANDOFF.md)
