@@ -85,14 +85,6 @@ test("rejects insecure, private, cross-origin, unsupported, and unverified signe
   assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "http://agent.example.test/a2a" } }), /HTTPS/);
   assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://127.0.0.1/a2a" } }), /Private IP/);
   const fetchImpl = async () => jsonResponse(card);
-  await assert.rejects(
-    A2AHttpJsonClient.discover("https://agent.example.test/.well-known/agent-card.json", {
-      fetchImpl,
-      allowCrossOriginInterface: false,
-      // Force an origin mismatch through a separate card response below.
-    }),
-    /A2A/
-  ).catch(() => {});
   const crossOriginCard = { ...card, supportedInterfaces: [{ ...card.supportedInterfaces[0], url: "https://other.example.test/a2a" }] };
   await assert.rejects(A2AHttpJsonClient.discover("https://agent.example.test/.well-known/agent-card.json", {
     fetchImpl: async () => jsonResponse(crossOriginCard)
