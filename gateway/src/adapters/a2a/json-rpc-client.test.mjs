@@ -162,7 +162,7 @@ test("bounds requests, responses, task identifiers, and list pagination", async 
     selectedInterface: card.supportedInterfaces[1],
     fetchImpl: async () => jsonResponse({})
   });
-  await assert.rejects(noText.sendMessage("hello"), /text\./plain/);
+  await assert.rejects(noText.sendMessage("hello"), /text\/plain/);
 });
 
 test("permits HTTP loopback only with explicit development opt-in", async () => {
