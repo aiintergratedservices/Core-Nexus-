@@ -5,6 +5,7 @@ import {
   createApiHandler,
   normalizeApiPath,
   validateCreateProject,
+  validateAgentTaskCheckpoint,
   validateVoiceConsent
 } from "../src/api.js";
 
@@ -588,4 +589,67 @@ test("only the project owner can approve a pending room join request through the
   assert.equal(rpcArgs.p_request_id, requestId);
   assert.equal(rpcArgs.p_approve, true);
   assert.deepEqual(state.body, { requestId, status: "approved", participantId });
+});
+
+
+test("agent task checkpoint validation requires bounded resumable work and evidence fields", () => {
+  const valid = {
+    completedWork: "Reviewed the API contract.",
+    changedFiles: ["server/src/api.ts"],
+    artifactRef: "patches/task-123.patch",
+    testCommands: ["npm run test:api"],
+    testResults: "Passed.",
+    unresolvedQuestions: [],
+    risks: [],
+    nextAction: "Add the reconnect integration test.",
+    resumePrompt: "Resume task CN-123 from commit abcdef1.",
+    branch: "feat/agent-collaboration-first",
+    commitSha: "abcdef1234567",
+    status: "paused"
+  };
+  assert.deepEqual(validateAgentTaskCheckpoint(valid), valid);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, status: "running" }), null);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, changedFiles: "server/src/api.ts" }), null);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, resumePrompt: " " }), null);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, commitSha: "not-a-sha" }), null);
+});
+
+test("POST /agent-tasks/:id/checkpoint saves validated checkpoint data through the owner-scoped RPC", async () => {
+  const taskId = "99999999-9999-4999-8999-999999999999";
+  const checkpointId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const checkpoint = {
+    completedWork: "Completed API review.",
+    changedFiles: ["server/src/api.ts"],
+    artifactRef: "",
+    testCommands: ["npm run test:api"],
+    testResults: "Passed",
+    unresolvedQuestions: [],
+    risks: [],
+    nextAction: "Continue integration tests.",
+    resumePrompt: "Resume from task checkpoint.",
+    branch: "feat/agent-collaboration-first",
+    commitSha: "abcdef1234567",
+    status: "paused"
+  };
+  let rpcName = "";
+  let rpcArgs: any;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name; rpcArgs = args;
+        return { data: checkpointId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", `/api/v1/agent-tasks/${taskId}/checkpoint`, {
+    authorization: "Bearer owner-jwt"
+  }, { checkpoint }), res);
+  assert.equal(state.status, 201);
+  assert.deepEqual(state.body, { checkpointId, taskId, saved: true });
+  assert.equal(rpcName, "save_core_nexus_agent_task_checkpoint");
+  assert.deepEqual(rpcArgs.p_checkpoint, checkpoint);
 });
