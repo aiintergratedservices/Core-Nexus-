@@ -702,3 +702,58 @@ test("GET /projects/:id/agent-checkpoints lists attributed project checkpoints",
   assert.deepEqual(state.body, { checkpoints: rows });
   assert.equal(rpcName, "list_core_nexus_project_agent_task_checkpoints");
 });
+
+
+test("Core Nexus agent pairing creates a pending join request without a Supabase Auth user", async () => {
+  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
+  let authCalled = false;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => { authCalled = true; return { data: { user: null }, error: null }; } },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push({ name, args });
+        return { data: "77777777-7777-4777-8777-777777777777", error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/agent/pairing/redeem", {}, {
+    code: "a".repeat(43), displayName: "Kortana", subjectType: "gateway", externalSubject: "kortana-primary"
+  }), res);
+  assert.equal(state.status, 202);
+  assert.deepEqual(state.body, {
+    requestId: "77777777-7777-4777-8777-777777777777",
+    status: "pending_owner_approval"
+  });
+  assert.equal(authCalled, false);
+  assert.equal(calls[0].name, "redeem_core_nexus_agent_invitation");
+  assert.equal(calls[0].args?.p_code_hash, "f6f16a7e2f2a7c6b7c9b7e6b5f3c5e8b4d4a9e2c6f0f9d3b7a4c1e8d2f6a9b5c");
+});
+
+test("Core Nexus agent session validates a per-agent credential without Supabase Auth", async () => {
+  let authCalled = false;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => { authCalled = true; return { data: { user: null }, error: null }; } },
+      rpc: async (name: string) => {
+        assert.equal(name, "authenticate_core_nexus_agent");
+        return { data: [{
+          credential_id: "88888888-8888-4888-8888-888888888888",
+          project_id: "44444444-4444-4444-8444-444444444444",
+          participant_id: "33333333-3333-4333-8333-333333333333",
+          display_name: "Kortana", role: "contributor",
+          scopes: ["room.read", "room.message.write"], expires_at: "2027-01-11T00:00:00.000Z"
+        }], error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/agent/session", {
+    authorization: "Bearer cnx_agent_" + "b".repeat(43)
+  }), res);
+  assert.equal(state.status, 200);
+  assert.equal((state.body as any).agent.displayName, "Kortana");
+  assert.equal(authCalled, false);
+});
