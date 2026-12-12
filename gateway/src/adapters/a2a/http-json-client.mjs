@@ -170,6 +170,7 @@ export class A2AHttpJsonClient {
 
   async #request(path, { method = "GET", body, signal } = {}) {
     const base = new URL(this.baseUrl.toString().endsWith("/") ? this.baseUrl.toString() : this.baseUrl.toString() + "/");
+    const url = new URL("./" + path.replace(/^\/+/, ""), base);
     safeRemoteUrl(url.toString(), { allowLoopbackHttp: this.baseUrl.protocol === "http:" });
     const controller = new AbortController();
     const abort = () => controller.abort(signal?.reason);
