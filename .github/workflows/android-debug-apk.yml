@@ -41,6 +41,11 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+        env:
+          # These are public client configuration values, not server secrets.
+          SUPABASE_URL: "https://alycfvfvxdswcvunpubm.supabase.co"
+          SUPABASE_PUBLISHABLE_KEY: "sb_publishable_DU9IDlKb0pNjjUOlsvRZkg_LIR1_X6i"
+          NEXUS_API_BASE_URL: "https://core-nexus-git-feat-agent-collaboration-first-camplojack.vercel.app"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
