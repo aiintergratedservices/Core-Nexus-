@@ -130,7 +130,15 @@ test("allows explicit loopback HTTP development only when opted in", async () =>
   };
   await assert.rejects(A2AHttpJsonClient.discover("http://127.0.0.1:4321/.well-known/agent-card.json", {
     fetchImpl: async () => jsonResponse(localCard)
-  }), /HTTPS/);
+  }), /Loopback/);
+  await assert.rejects(A2AHttpJsonClient.discover("https://127.0.0.1/.well-known/agent-card.json", {
+    allowLoopbackHttp: true,
+    fetchImpl: async () => jsonResponse(localCard)
+  }), /Loopback/);
+  await assert.rejects(A2AHttpJsonClient.discover("https://localhost/.well-known/agent-card.json", {
+    allowLoopbackHttp: true,
+    fetchImpl: async () => jsonResponse(localCard)
+  }), /Loopback/);
   const client = await A2AHttpJsonClient.discover("http://127.0.0.1:4321/.well-known/agent-card.json", {
     allowLoopbackHttp: true,
     fetchImpl: async () => jsonResponse(localCard)
