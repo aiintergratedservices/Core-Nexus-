@@ -56,7 +56,8 @@ export function resolveApiDispatchUrl(requestUrl: string): string | null {
   }
   const route = url.searchParams.get("__cnx_internal_route");
   if (!route || route.length > 1024 || route.startsWith("/") || route.includes("//")) return null;
-  const segments = route.split("/");
+  const normalizedRoute = route.endsWith("/") ? route.slice(0, -1) : route;
+  const segments = normalizedRoute.split("/");
   if (segments.length < 2 || segments.length > 12 ||
       segments.some((segment) => !/^[A-Za-z0-9._~-]{1,256}$/.test(segment) || segment === "." || segment === "..")) {
     return null;
