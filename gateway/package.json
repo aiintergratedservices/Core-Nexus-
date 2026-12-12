@@ -12,5 +12,13 @@
     "test": "node --test",
     "validate:adapter": "node src/adapters/validate-cli.mjs"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "@modelcontextprotocol/client": "2.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@modelcontextprotocol/client": {
+      "optional": true
+    }
+  }
 }
