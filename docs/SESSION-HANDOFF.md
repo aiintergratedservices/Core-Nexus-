@@ -5,7 +5,7 @@
 **Last reconciled:** 2026-12-12 UTC  
 **Repository:** https://github.com/aiintergratedservices/Core-Nexus-  
 **Default branch:** `main`  
-**Main HEAD at checkpoint:** `5034bdf076b92b7bd1f52dd6d2a91ddfcddd5be3`  
+**Main HEAD at checkpoint:** `c459c187bc8115b08816c4decc6c81490fae6394`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
 **Android version:** `6.0.0-alpha.6`  
@@ -101,6 +101,13 @@ MCP adapter PR #48 merged to main as `5034bdf076b92b7bd1f52dd6d2a91ddfcddd5be3`:
 - Local stdio process launch is intentionally not implemented; it needs a sandboxed owner-installed runner. Tasks extension, resource subscriptions, cancellation UI, file export, and DNS pinning/egress enforcement remain unimplemented.
 - Gateway CI run #136 (`48918451768`) passed Node gateway/adapter tests, Python SDK tests, and the real in-process MCP 2026-07-28 SDK integration smoke test using official client/server v2.5.0. CodeQL run #86 (`48918451730`) passed JavaScript/TypeScript and Java/Kotlin analysis. The MCP adapter remains experimental; CI is not a full external conformance certification or security audit.
 - Next: implement A2A JSON-RPC 1.0 binding as a separate tested adapter, then add generic OpenAPI/webhook bridge paths. Preserve honest capability labels and safe limited mode.
+
+A2A JSON-RPC binding implementation (active branch):
+- Branch \`feat/a2a-jsonrpc-client\` adds a separate A2A 1.0 JSON-RPC 2.0 client, reusing exported safe URL/card/authorization/bounded JSON helpers from the HTTP+JSON client.
+- Implements Agent Card discovery and preference selection for \`protocolBinding: "JSONRPC"\`, request/response ID correlation, \`A2A-Version: 1.0\`, and methods \`SendMessage\`, \`GetTask\`, \`ListTasks\`, \`CancelTask\`.
+- Includes input/output bounds, HTTPS/loopback controls, redirect rejection, signed-card verifier hook, cross-origin opt-in, sanitized JSON-RPC errors, pagination and task-history filters.
+- Adds manifest and conformance cases. JSON-RPC streaming/SSE, gRPC, OAuth acquisition, inbound A2A server, and DNS pinning remain unimplemented.
+- Next: run gateway/Python/official MCP integration CI and CodeQL, fix failures, update handoff, and open PR #51. Do not claim A2A JSON-RPC merged until checks pass.
 
 ## Merged implementation baseline
 

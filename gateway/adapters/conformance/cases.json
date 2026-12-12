@@ -199,6 +199,36 @@
       "category": "security",
       "expected": "reject",
       "description": "Enforce owner-approved input/output size and operation budgets."
+    },
+    {
+      "id": "a2a.jsonrpc.v1.envelope",
+      "category": "protocol",
+      "expected": "pass",
+      "description": "Use JSON-RPC 2.0 envelopes with A2A 1.0 PascalCase method names and correlated request IDs."
+    },
+    {
+      "id": "a2a.jsonrpc.v1.version-header",
+      "category": "protocol",
+      "expected": "pass",
+      "description": "Send A2A-Version: 1.0 on every JSON-RPC HTTP request."
+    },
+    {
+      "id": "a2a.jsonrpc.v1.methods",
+      "category": "protocol",
+      "expected": "pass",
+      "description": "Support SendMessage, GetTask, ListTasks, and CancelTask through the JSON-RPC binding."
+    },
+    {
+      "id": "a2a.jsonrpc.v1.response-correlation",
+      "category": "security",
+      "expected": "reject",
+      "description": "Reject responses with mismatched JSON-RPC IDs, wrong protocol versions, or malformed result/error envelopes."
+    },
+    {
+      "id": "a2a.jsonrpc.v1.peer-error-sanitization",
+      "category": "security",
+      "expected": "sanitize",
+      "description": "Preserve machine-readable JSON-RPC error codes without exposing untrusted peer error details to logs/UI."
     }
   ]
 }

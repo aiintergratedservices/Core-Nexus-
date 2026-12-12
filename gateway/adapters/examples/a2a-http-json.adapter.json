@@ -6,7 +6,9 @@
   "adapterVersion": "0.1.0",
   "maintainer": "Core Nexus",
   "license": "Apache-2.0",
-  "contractVersions": ["1.0"],
+  "contractVersions": [
+    "1.0"
+  ],
   "lifecycle": "experimental",
   "integration": {
     "protocol": "a2a",
@@ -14,12 +16,20 @@
     "role": "client",
     "transport": "https",
     "endpoint": "https://agent.example.invalid/a2a/v1",
-    "authMethods": ["bearer"],
+    "authMethods": [
+      "bearer"
+    ],
     "runtime": "managed-connector",
-    "frameworks": ["any-a2a-1.0-compatible-agent"],
-    "languages": ["any"]
+    "frameworks": [
+      "any-a2a-1.0-compatible-agent"
+    ],
+    "languages": [
+      "any"
+    ]
   },
-  "capabilities": ["agent.invoke.text"],
+  "capabilities": [
+    "agent.invoke.text"
+  ],
   "features": {
     "text": true,
     "structuredJson": false,
@@ -40,7 +50,6 @@
   "limits": {
     "maxInputBytes": 65536,
     "maxOutputBytes": 1048576,
-    "maxConcurrentTasks": 2,
     "requestTimeoutSeconds": 15
   },
   "security": {
@@ -48,13 +57,15 @@
     "remoteTlsRequired": true,
     "selectedContextOnly": true,
     "providerCredentialsStayWithOwner": true,
-    "supportsRevocation": true,
-    "supportsAudit": true,
+    "supportsRevocation": false,
+    "supportsAudit": false,
     "supportsReplayProtection": false,
     "supportsSignedRequests": false,
     "localIsolation": "not-applicable"
   },
-  "permissionsRequested": ["agent.invoke.text"],
+  "permissionsRequested": [
+    "agent.invoke.text"
+  ],
   "knownLimitations": [
     "Outbound A2A 1.0 HTTP+JSON only; JSON-RPC and gRPC bindings are not yet implemented.",
     "Streaming, file/media transfer, push notifications, and OAuth token acquisition are not yet implemented.",

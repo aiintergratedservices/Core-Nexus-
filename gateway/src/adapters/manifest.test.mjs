@@ -10,12 +10,14 @@ const schema = JSON.parse(await readFile(new URL("adapter-manifest.schema.json",
 const webhook = JSON.parse(await readFile(new URL("examples/minimal-webhook.adapter.json", root), "utf8"));
 const manual = JSON.parse(await readFile(new URL("examples/manual-relay.adapter.json", root), "utf8"));
 const a2a = JSON.parse(await readFile(new URL("examples/a2a-http-json.adapter.json", root), "utf8"));
+const a2aJsonRpc = JSON.parse(await readFile(new URL("examples/a2a-jsonrpc.adapter.json", root), "utf8"));
 const mcp = JSON.parse(await readFile(new URL("examples/mcp-streamable-http.adapter.json", root), "utf8"));
 
 test("accepts the documented webhook and manual relay manifests", () => {
   assert.deepEqual(validateAdapterManifest(webhook, schema), { valid: true, errors: [] });
   assert.deepEqual(validateAdapterManifest(manual, schema), { valid: true, errors: [] });
   assert.deepEqual(validateAdapterManifest(a2a, schema), { valid: true, errors: [] });
+  assert.deepEqual(validateAdapterManifest(a2aJsonRpc, schema), { valid: true, errors: [] });
   assert.deepEqual(validateAdapterManifest(mcp, schema), { valid: true, errors: [] });
 });
 
@@ -117,4 +119,12 @@ test("MCP adapter manifest requests explicit owner-scoped capabilities", () => {
   assert.ok(mcp.capabilities.includes("mcp.prompts.get"));
   assert.equal(mcp.features.cancellation, false);
   assert.equal(mcp.features.longRunningTasks, false);
+});
+
+test("A2A JSON-RPC manifest is versioned and does not advertise unimplemented streaming", () => {
+  assert.equal(a2aJsonRpc.integration.protocol, "a2a");
+  assert.equal(a2aJsonRpc.integration.protocolVersion, "1.0");
+  assert.ok(a2aJsonRpc.capabilities.includes("agent.tasks.cancel"));
+  assert.equal(a2aJsonRpc.features.streaming, false);
+  assert.equal(a2aJsonRpc.features.progressEvents, false);
 });

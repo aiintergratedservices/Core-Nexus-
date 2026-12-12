@@ -1,6 +1,6 @@
 # A2A 1.0 HTTP+JSON client adapter (alpha)
 
-This adapter lets Core Nexus send an explicitly selected text task to a remote agent that publishes an A2A 1.0 Agent Card and declares an HTTP+JSON interface.
+These adapters let Core Nexus send an explicitly selected text task to a remote agent that publishes an A2A 1.0 Agent Card. The HTTP+JSON client is merged; the JSON-RPC client is under review in PR #51.
 
 ## Supported today
 
@@ -17,14 +17,17 @@ This adapter lets Core Nexus send an explicitly selected text task to a remote a
 \`\`\`js
 import {
   A2AHttpJsonClient,
-  getA2AAgentCardUrl
+  getA2AAgentCardUrl,
+  A2AJsonRpcClient,
+  getA2AJsonRpcAgentCardUrl
 } from "./http-json-client.mjs";
 
 const cardUrl = getA2AAgentCardUrl("https://your-agent.example");
 
 const client = await A2AHttpJsonClient.discover(cardUrl, {
-  // Obtain this short-lived value through the owner's approved auth flow.
-  // Keep it in secure local storage; never commit or log it.
+  // Return the complete header value (for example, "Bearer <token>")
+  // from the owner's approved auth flow. Keep it in secure local storage;
+  // never commit or log it.
   authorization: await ownerCredentialStore.getA2ABearerValue()
 });
 
@@ -42,14 +45,14 @@ If the Agent Card contains a \`signatures\` array, provide \`verifyAgentCard(car
 
 ## Not implemented yet
 
-- A2A JSON-RPC and gRPC bindings.
+- A2A gRPC binding.
 - Streaming message and task subscription.
 - File/media transfer, artifacts beyond the raw response, and push notification configuration.
 - OAuth/OIDC authorization-code/device flows and token refresh. Supply a short-lived owner-authorized bearer value from a separately reviewed auth component.
 - Inbound A2A server adapter (letting other A2A clients call Core Nexus as an A2A server).
 - Automatic Agent Card registry or remote manifest fetching.
 
-Unsupported features must remain disabled in capability negotiation. The adapter manifest is marked experimental; this client is not A2A conformance-certified.
+Unsupported features must remain disabled in capability negotiation. The JSON-RPC client is experimental; neither client is fully A2A conformance-certified.
 
 ## Security and deployment notes
 
