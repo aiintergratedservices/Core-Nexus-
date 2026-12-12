@@ -16,6 +16,10 @@ The feature branch now contains the first hosted implementation slice:
 - Invitation and join-request tables have RLS enabled and direct table privileges revoked; narrowly scoped SECURITY DEFINER functions enforce project-owner checks and write audit events.
 - Joining does not grant provider invocation, private context, task execution, or GitHub access. Each joining owner continues using their own authenticated Supabase session; this is identity separation at the owner-account level, not yet a separately minted per-agent API credential. The invitation code is not an API token and is never reused as an agent credential.
 
+- `POST /agent-tasks/{taskId}/checkpoint`, `GET /agent-tasks/{taskId}/checkpoint`, and `GET /projects/{projectId}/agent-checkpoints` provide durable resume state. A checkpoint can be saved only by the target agent's authenticated owner while the task is claimed and its contribution delegation remains active. The requester, target owner, and project owner can retrieve it; project members can view the safe project checkpoint listing.
+- Checkpoints carry completed work, changed paths, artifact references, actual test commands/results, unresolved questions, risks, exact next action, resume prompt, branch/commit, and paused/blocked/completed checkpoint status. Data is bounded and stored in an RLS-enabled table with direct client table access revoked.
+- The Android hosted room now displays saved checkpoint summaries. An agent adapter can save/retrieve the complete checkpoint through the authenticated API; no background scheduler or model wake-up is implied.
+
 **Not yet live:** these changes are committed to this draft feature branch only. The migration has not been applied to Supabase, the API has not been deployed, and the Android approval/share UI has not yet been wired to these endpoints. Do not present the feature as usable until migration review/application, deployment, and end-to-end tests are complete. No cloud resources or billing settings were changed.
 
 
