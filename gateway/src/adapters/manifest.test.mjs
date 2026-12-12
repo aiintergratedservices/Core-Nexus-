@@ -9,10 +9,12 @@ const root = new URL("../../adapters/", import.meta.url);
 const schema = JSON.parse(await readFile(new URL("adapter-manifest.schema.json", root), "utf8"));
 const webhook = JSON.parse(await readFile(new URL("examples/minimal-webhook.adapter.json", root), "utf8"));
 const manual = JSON.parse(await readFile(new URL("examples/manual-relay.adapter.json", root), "utf8"));
+const a2a = JSON.parse(await readFile(new URL("examples/a2a-http-json.adapter.json", root), "utf8"));
 
 test("accepts the documented webhook and manual relay manifests", () => {
   assert.deepEqual(validateAdapterManifest(webhook, schema), { valid: true, errors: [] });
   assert.deepEqual(validateAdapterManifest(manual, schema), { valid: true, errors: [] });
+  assert.deepEqual(validateAdapterManifest(a2a, schema), { valid: true, errors: [] });
 });
 
 test("rejects unknown fields instead of silently accepting unreviewed metadata", () => {
@@ -93,4 +95,14 @@ test("validation CLI returns machine-readable success for a valid manifest", () 
   assert.equal(output.valid, true);
   assert.equal(output.adapterId, "community.example.webhook");
   assert.match(output.notice, /not .* certification/i);
+});
+
+test("managed remote connectors are subject to the same endpoint safety checks", () => {
+  const insecure = {
+    ...a2a,
+    integration: { ...a2a.integration, endpoint: "http://agent.example.test/a2a" }
+  };
+  const result = validateAdapterManifest(insecure, schema);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((error) => error.includes("HTTPS")));
 });
