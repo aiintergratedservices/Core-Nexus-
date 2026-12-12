@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { validateAdapterManifest, negotiateAdapterCapabilities } from "./manifest.mjs";
+
+const root = new URL("../../../adapters/", import.meta.url);
+const schema = JSON.parse(await readFile(new URL("adapter-manifest.schema.json", root), "utf8"));
+const webhook = JSON.parse(await readFile(new URL("examples/minimal-webhook.adapter.json", root), "utf8"));
+const manual = JSON.parse(await readFile(new URL("examples/manual-relay.adapter.json", root), "utf8"));
+
+test("accepts the documented webhook and manual relay manifests", () => {
+  assert.deepEqual(validateAdapterManifest(webhook, schema), { valid: true, errors: [] });
+  assert.deepEqual(validateAdapterManifest(manual, schema), { valid: true, errors: [] });
+});
+
+test("rejects unknown fields instead of silently accepting unreviewed metadata", () => {
+  const invalid = structuredClone(webhook);
+  invalid.integration.unreviewedExecutionMode = "shell";
+  const result = validateAdapterManifest(invalid, schema);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((error) => error.includes("unknown property")));
+});
+
+test("rejects remote plaintext, local/private address literals, and embedded credentials", () => {
+  for (const endpoint of [
+    "http://agent.example.com/hooks",
+    "https://127.0.0.1/hooks",
+    "https://10.0.0.5/hooks",
+    "https://user:password@agent.example.com/hooks"
+  ]) {
+    const result = validateAdapterManifest({
+      ...webhook,
+      integration: { ...webhook.integration, endpoint }
+    }, schema);
+    assert.equal(result.valid, false, endpoint);
+  }
+});
+
+test("rejects missing owner approval and permissions not declared as capabilities", () => {
+  const noApproval = structuredClone(webhook);
+  noApproval.security.ownerApprovalRequired = false;
+  assert.equal(validateAdapterManifest(noApproval, schema).valid, false);
+  const undeclared = structuredClone(webhook);
+  undeclared.permissionsRequested = ["agent.execute.shell"];
+  const result = validateAdapterManifest(undeclared, schema);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((error) => error.includes("not declared in capabilities")));
+});
+
+test("capability negotiation is the intersection of declaration, test, platform, grant, and policy", () => {
+  const result = negotiateAdapterCapabilities({
+    manifest: webhook,
+    testedCapabilities: ["agent.invoke.text"],
+    supportedCapabilities: ["agent.invoke.text", "agent.execute.shell"],
+    grantedCapabilities: ["agent.invoke.text"],
+    policyCapabilities: ["agent.invoke.text"],
+    testedFeatures: ["text", "structuredJson"],
+    supportedFeatures: ["text", "structuredJson"],
+    grantedFeatures: ["text"],
+    policyFeatures: ["text", "structuredJson"]
+  });
+  assert.deepEqual(result.enabledCapabilities, ["agent.invoke.text"]);
+  assert.equal(result.enabledFeatures.text, true);
+  assert.equal(result.enabledFeatures.structuredJson, false);
+  assert.equal(result.disabledFeatures.structuredJson, "not-owner-granted");
+  assert.equal(result.mode, "limited");
+  assert.equal(result.enabledFeatures.audio, false);
+});
+
+test("missing trusted capability grants fail closed", () => {
+  const result = negotiateAdapterCapabilities({ manifest: webhook });
+  assert.deepEqual(result.enabledCapabilities, []);
+  assert.equal(result.mode, "limited");
+  assert.equal(result.disabledCapabilities[0].reason, "not-conformance-tested");
+});
+
+test("manual relay never advertises autonomous transport features", () => {
+  const result = validateAdapterManifest(manual, schema);
+  assert.equal(result.valid, true);
+  assert.equal(manual.integration.transport, "manual");
+  assert.equal(manual.features.streaming, false);
+  assert.equal(manual.features.cancellation, false);
+});
