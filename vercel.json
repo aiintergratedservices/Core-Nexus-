@@ -4,5 +4,11 @@
     "api/v1/[...path].ts": {
       "maxDuration": 30
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/v1/:first/:second/:rest*",
+      "destination": "/api/v1/dispatch?__cnx_internal_route=:first/:second/:rest*"
+    }
+  ]
 }

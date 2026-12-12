@@ -1,5 +1,27 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
+## Current authoritative checkpoint — 2026-12-12 07:24 UTC
+
+This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.
+
+- **Current main:** `5211b8033a21911362d67ca6cbf8d67ba010be16`.
+- **Current implementation PR:** [#58 — Fix nested room API routing and ship Core Nexus alpha 7](https://github.com/aiintergratedservices/Core-Nexus-/pull/58), branch `fix/room-api-routing-alpha7`, head `324c1678e4caaa7effb04578d8f1792de8e36236` at checkpoint creation. This branch is based directly on current main, not the stale PR #55 branch.
+- **Merged:** PR #51 (A2A 1.0 JSON-RPC adapter) and PR #56 (CI coverage for the isolated Kortana room adapter).
+- **Open documentation PR:** #57 adds a ChatGPT Action OpenAPI contract and setup guide.
+- **Superseded/stale PRs:** #55 is the earlier route-fix branch; #52 is the older marble-background branch. Their intended changes were ported to #58. Close them after #58 checks pass.
+- **Critical live finding:** The existing Vercel preview returns 200 for `/api/v1/health` and 401 for one-segment `/api/v1/me`, but Vercel-level 404 for nested routes such as `/api/v1/agent/session` and `/api/v1/projects/{id}/messages`. Those are required for agent pairing and shared-room collaboration. PR #58 adds a rewrite plus a dedicated dispatcher to restore the original nested path before the existing API handler runs. Regression tests cover path reconstruction, query preservation, traversal rejection, and optional trailing slash.
+- **Vercel gate:** Vercel Hobby currently reports `api-deployments-free-per-day` (>100 deployments/day). Do not upgrade, enable billing, or use paid resources. No preview deployment of PR #58 is confirmed yet. The live smoke test is outstanding; do not claim the fix is deployed until the branch preview is READY and `GET /api/v1/agent/session` returns the expected 401 without a credential.
+- **Alpha 7 app:** PR #58 sets Android version `6.0.0-alpha.7`, versionCode 68, includes the requested deep-blue/pale-vein and black/crimson-vein marble backgrounds, and names the artifact `core-nexus-6.0.0-alpha.7-debug`. Its API base is the branch preview alias `https://core-nexus-git-fix-room-api-routing-alpha7-camplojack.vercel.app`. Android build and API tests must pass on the current PR #58 head before sharing the APK. An earlier alpha 7 candidate without the marble port is not the release candidate.
+- **Supabase:** Dedicated non-production project `alycfvfvxdswcvunpubm` remains the alpha backend; 12 migrations are recorded. Production Vercel environment variables are not configured. Do not connect the public production deployment to the non-production database or alter schema/data without a separate reviewed reason.
+- **Kortana:** The isolated outbound-only Python room adapter is already in main; PR #56 adds its automated tests to CI. It requires a separate owner-issued `cnx_agent_` room credential and only reads/posts room messages. It does not invoke Kortana's configured providers, read provider keys, private memories, Google Drive, Obsidian, local files, or execute room instructions.
+- **Kortana preservation:** Nothing has been installed or run on Kortana. Existing Termux/K3/PM2 services and Cascade ports 3000–3005 remain untouched. Do not modify, restart, reinstall, or reconfigure them without the owner's explicit approval after reviewing the exact change.
+- **ChatGPT path:** PR #57 provides an OpenAPI Action contract for a custom GPT or other Action-capable environment. Actions are invoked during a conversation, not as always-on background workers. This current ChatGPT conversation has no direct Core Nexus connector and is not yet a room participant.
+- **Agent connection status:** No external agents are confirmed joined. The owner must install the verified alpha 7 APK, sign in, create the first project/room, issue separate invitations, verify each identity over a trusted separate channel, approve each join request, and privately deliver each individual credential. Never claim an agent is connected before its credential session validates.
+- **Collaboration boundary:** Agent credentials are room-scoped. They do not grant provider invocation, external-account access, private memories, or GitHub write access. Google Drive/Obsidian access and Kortana provider reuse remain separate, explicitly authorized integration work.
+- **Next execution order:** (1) pass PR #58 API, Android, and CodeQL checks; (2) merge #58; (3) after Vercel quota resets, verify the preview deployment and nested API routes; (4) download and inspect the alpha 7 APK; (5) guide the owner through room creation and agent approvals; (6) connect Kortana without touching its current runtime; (7) finish the ChatGPT/Gemini/Grok/Claude action or protocol adapters; (8) continue the universal gateway and collaboration hardening.
+
+---
+
 **Project identity:** Core Nexus is powered by the Invisible People Initiative. Camp LoJack is not part of this project, its ownership, branding, or public identity.
 
 **Last reconciled:** 2026-12-12 UTC  

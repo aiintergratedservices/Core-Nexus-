@@ -42,6 +42,32 @@ export function normalizeApiPath(pathname: string): string {
   return path || "/";
 }
 
+/**
+ * Reconstruct the original nested API route after Vercel's rewrite dispatch.
+ * The internal route is supplied by a rewrite, validated as path segments, and
+ * removed from the query string before the shared API handler sees the request.
+ */
+export function resolveApiDispatchUrl(requestUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(requestUrl, "http://localhost");
+  } catch {
+    return null;
+  }
+  const route = url.searchParams.get("__cnx_internal_route");
+  if (!route || route.length > 1024 || route.startsWith("/") || route.includes("//")) return null;
+  const normalizedRoute = route.endsWith("/") ? route.slice(0, -1) : route;
+  const segments = normalizedRoute.split("/");
+  if (segments.length < 2 || segments.length > 12 ||
+      segments.some((segment) => !/^[A-Za-z0-9._~-]{1,256}$/.test(segment) || segment === "." || segment === "..")) {
+    return null;
+  }
+  const query = new URLSearchParams(url.searchParams);
+  query.delete("__cnx_internal_route");
+  const suffix = query.toString();
+  return `/api/v1/${segments.join("/")}${suffix ? `?${suffix}` : ""}`;
+}
+
 export function validateCreateProject(body: unknown): { name: string; description: string } | null {
   if (!isRecord(body) || !boundedText(body.name, 120)) return null;
   if (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 4000)) return null;

@@ -7,7 +7,8 @@ import {
   normalizeApiPath,
   validateCreateProject,
   validateAgentTaskCheckpoint,
-  validateVoiceConsent
+  validateVoiceConsent,
+  resolveApiDispatchUrl
 } from "../src/api.js";
 
 function responseRecorder() {
@@ -797,4 +798,28 @@ test("owner approval issues a distinct one-time Core Nexus agent credential", as
   assert.equal(issue?.args?.p_project_id, "44444444-4444-4444-8444-444444444444");
   assert.equal(issue?.args?.p_request_id, "55555555-5555-4555-8555-555555555555");
   assert.equal(issue?.args?.p_token_hash, createHash("sha256").update(body.agentCredential).digest("hex"));
+});
+
+
+test("nested Vercel API dispatch restores the original route and preserves client query parameters", () => {
+  assert.equal(
+    resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=agent/session&cursor=abc"),
+    "/api/v1/agent/session?cursor=abc"
+  );
+  assert.equal(
+    resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=agent/session/"),
+    "/api/v1/agent/session"
+  );
+  assert.equal(
+    resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=projects/11111111-1111-4111-8111-111111111111/messages"),
+    "/api/v1/projects/11111111-1111-4111-8111-111111111111/messages"
+  );
+});
+
+test("nested Vercel API dispatch rejects missing, traversal, malformed, and oversized routes", () => {
+  assert.equal(resolveApiDispatchUrl("/api/v1/dispatch"), null);
+  assert.equal(resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=agent/../session"), null);
+  assert.equal(resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=agent//session"), null);
+  assert.equal(resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=agent"), null);
+  assert.equal(resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=" + "a".repeat(1025)), null);
 });
