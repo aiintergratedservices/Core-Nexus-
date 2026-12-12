@@ -5,6 +5,7 @@ on:
     paths:
       - "api/**"
       - "server/**"
+      - "adapters/kortana/**"
       - "package.json"
       - "tsconfig.json"
       - ".github/workflows/hosted-api-ci.yml"
@@ -36,3 +37,5 @@ jobs:
         run: npm run typecheck:api
       - name: Run API security and validation tests
         run: npm run test:api
+      - name: Run isolated Kortana adapter tests
+        run: python3 -m unittest discover -s adapters/kortana -p "test_*.py"
