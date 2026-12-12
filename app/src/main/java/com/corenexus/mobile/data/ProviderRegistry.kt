@@ -16,7 +16,7 @@ object ProviderRegistry {
     const val OPENAI_BASE_URL = "https://api.openai.com/v1"
     const val OPENAI_MODEL = "gpt-4o-mini"
     const val ANTHROPIC_MODEL = "claude-haiku-5-5"
-    const val GEMINI_MODEL = "gemini-2.5-flash"
+    const val GEMINI_MODEL = "gemini-3.8-flash"
 
     val providers: List<ConfiguredProvider> by lazy {
         listOf(

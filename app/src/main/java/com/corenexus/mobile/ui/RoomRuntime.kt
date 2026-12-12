@@ -47,37 +47,43 @@ class RoomRuntime(context: Context) {
      * Optional direct-provider fallback for users who have not connected a personal gateway.
      * The OpenAI key remains in Android Keystore and is sent only to OpenAI over HTTPS.
      */
-    suspend fun runOpenAi(prompt: String): ProviderResult {
+    suspend fun runOpenAi(prompt: String): ProviderResult = runProvider(prompt, ProviderClient.PROVIDER_ID)
+
+    /**
+     * Explicit direct-provider fallback. Credentials remain in Android Keystore and are
+     * sent only to the selected provider over its configured HTTPS endpoint.
+     */
+    suspend fun runProvider(prompt: String, providerId: String): ProviderResult {
         val trimmed = prompt.trim()
         require(trimmed.isNotBlank()) { "Question must not be blank" }
-        val key = SecretVault(appContext).get(ProviderRegistry.OPENAI_KEY_ID)
-            ?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Save an OpenAI key in the Home key vault first, or use a connected personal gateway.")
         val configured = ProviderRegistry.providers.firstOrNull {
-            it.provider.providerId == ProviderClient.PROVIDER_ID
-        } ?: throw IllegalStateException("OpenAI provider adapter is unavailable.")
+            it.provider.providerId == providerId
+        } ?: throw IllegalArgumentException("Unsupported direct provider: $providerId")
+        val key = SecretVault(appContext).get(configured.keyId)
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Save a ${configured.displayName} key in Home > Key Vault first, or use a connected personal gateway.")
 
         messages.appendMessage("You", trimmed)
         convergence.append(
             ConvergenceEvent(
                 id = UUID.randomUUID().toString(),
                 phase = ConvergencePhase.QUEUED,
-                detail = "Queued direct OpenAI fallback"
+                detail = "Queued direct ${configured.displayName} fallback"
             )
         )
         convergence.append(
             ConvergenceEvent(
                 id = UUID.randomUUID().toString(),
                 phase = ConvergencePhase.RESPONDING,
-                agentId = "openai-direct",
+                agentId = "$providerId-direct",
                 agentName = configured.displayName,
-                detail = "OpenAI responding"
+                detail = "${configured.displayName} responding"
             )
         )
         val result = orchestrator().runSingle(
             provider = configured.provider,
             request = ProviderRequest(apiKey = key, prompt = trimmed),
-            agentId = "openai-direct",
+            agentId = "$providerId-direct",
             displayName = configured.displayName
         ).result
         when (result) {
@@ -87,9 +93,9 @@ class RoomRuntime(context: Context) {
                     ConvergenceEvent(
                         id = UUID.randomUUID().toString(),
                         phase = ConvergencePhase.COMPLETE,
-                        agentId = "openai-direct",
+                        agentId = "$providerId-direct",
                         agentName = configured.displayName,
-                        detail = "OpenAI response received"
+                        detail = "${configured.displayName} response received"
                     )
                 )
             }
@@ -99,9 +105,9 @@ class RoomRuntime(context: Context) {
                     ConvergenceEvent(
                         id = UUID.randomUUID().toString(),
                         phase = ConvergencePhase.ERROR,
-                        agentId = "openai-direct",
+                        agentId = "$providerId-direct",
                         agentName = configured.displayName,
-                        detail = "OpenAI request failed: ${result.code}"
+                        detail = "${configured.displayName} request failed: ${result.code}"
                     )
                 )
             }
