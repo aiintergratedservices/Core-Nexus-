@@ -250,3 +250,23 @@ Design and test the owner-scoped remote-worker authentication boundary against t
 2. Implement/verify a manual assistant relay/intake workflow in the existing room, with clear attribution, task IDs, patch/evidence attachments, and no API spend.
 3. Add a free-quota-only relay/queue only after exact plan/overage behavior is verified and the owner authorizes the connection.
 4. Keep model execution in the existing consumer subscriptions or already-owned hardware; do not promise always-on cloud RAM or autonomous API access without a truly free execution path.
+
+
+## Project identity and canonicalization checkpoint — 2026-12-12
+
+- **Canonical identity:** Core Nexus is powered by the Invisible People Initiative. Camp LoJack is not part of Core Nexus ownership, product identity, branding, onboarding, or public communications.
+- Added the permanent identity rule to `AGENTS.md` and `docs/PROJECT-OPERATING-MODE.md`, so future assistants must preserve it.
+- Updated the repository README, public landing page metadata/footer, agent pairing quickstart, Kortana adapter quickstart, Android build configuration, and this handoff. Removed the old Camp LoJack-labelled preview URLs and historical organization name from the handoff. The source/doc audit of the key product, app, API, and documentation files found no remaining Camp LoJack strings in those checked files.
+- **Official project URL:** `https://core-nexus.theinvisiblepeople.org`. The Vercel project domain was added and Vercel reports it as verified. It is attached to the Core Nexus project.
+- The Vercel account/team slug still appears in platform-generated deployment aliases and dashboard URLs because it is an account-level hosting identifier, not a Core Nexus project setting. No project code, public docs, app configuration, or public-facing links use it. Renaming or moving the hosting team would be a separate account-level operation and could affect unrelated projects; do not do it as part of this code change.
+- The Vercel free deployment allowance is currently exhausted (100 deployments/day; retry after the stated 24-hour window). Therefore the latest branding/site changes are committed to `main` but have not yet been deployed. The verified custom-domain alias currently maps to the preceding production deployment; do not claim the new landing-page footer is live until a fresh deployment and smoke test succeed.
+- Android workflow now builds with `NEXUS_API_BASE_URL=https://core-nexus.theinvisiblepeople.org`. Android CI run `48944564286` passed unit tests and debug APK assembly; artifact `16604232822` (`core-nexus-6.0.0-alpha.6-debug`) was uploaded. This artifact was built from the workflow-update commit `00fb76d14cbf965bde44526770dcf9331211c0f4`; it contains the new official API origin configured by the workflow. It is still a debug alpha APK, not a signed release.
+- PR #53 was squash-merged into `main` as `24575d4ff8a8eb3e66ecf2dcc949812da5d38159`. The former `feat/agent-collaboration-first` branch was force-with-lease synchronized to the current `main` head `7f02e327c7e61ff4c2dcfa01c9681afc1cabeea1`; comparison confirms zero ahead/behind. `main` is the canonical development branch. Other historical branches remain in GitHub; the available GitHub integration exposes no branch-delete operation, so they were not destructively removed.
+- No production deployment was triggered, no billing/plan changes were made, no Supabase project was renamed or moved, and no Kortana Termux/K3/PM2/Cascade services were touched. Ports 3000–3005 remain untouched.
+- CodeQL Java/Kotlin analysis was still running at this checkpoint; recheck before claiming all checks complete.
+
+### Next actions
+1. After the free Vercel deployment limit resets, deploy the latest `main` revision to preview first, inspect build logs, and smoke-test the official domain and `/api/v1/health`.
+2. Only after the preview is verified, decide whether to promote the official domain to the new deployment. Keep production changes separately authorized.
+3. Recheck CodeQL Java/Kotlin completion and preserve the Android artifact/run link.
+4. Keep `main` canonical; do not resume parallel feature branches unless a scoped PR is intentionally created.
