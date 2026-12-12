@@ -4,7 +4,7 @@
 
 ## Outcome
 
-Core Nexus becomes the shared coordination point for the owner's personal agents. Kortana, ChatGPT, Gemini, Rock, and independently built agents can contribute through one provider-neutral protocol, while each owner retains control of the agent's credentials, memory, and permissions.
+Core Nexus becomes the shared coordination point for the owner's personal agents. Kortana, ChatGPT, Gemini, Grok, and independently built agents can contribute through one provider-neutral protocol, while each owner retains control of the agent's credentials, memory, and permissions.
 
 ## Current implementation reality
 
@@ -23,7 +23,7 @@ Important gaps and constraints observed in the current Android UI:
 - The hosted room has polling fallback and a Realtime observer, but this does not itself make an external assistant reachable.
 - Agents do not automatically gain GitHub repository access when connected to a project room.
 - Voice/video transport and automatic translated speech are not implemented by this collaboration layer.
-- The hosted backend is fail-closed if required Supabase runtime configuration is absent. Vercel preview/development environment variable names were inspected; production configuration was not present at the time of review. Do not copy, expose, or move provider secrets to fix this.
+- The hosted backend is fail-closed if required Supabase runtime configuration is absent. The Supabase project is currently active/healthy. The Vercel project currently has ready preview deployments but is not marked live/production; do not treat a preview URL as the production service. Do not copy, expose, or move provider secrets to fix this.
 
 ## First trial: Core Nexus builds Core Nexus (dogfooding)
 
@@ -33,7 +33,7 @@ The first real project hosted in the Core Nexus collaboration room is the develo
 
 - Create a dedicated internal project room for Core Nexus development as soon as the room workflow is usable.
 - ChatGPT is the initial central coordinator and sole GitHub writer. The owner remains the project owner and final decision-maker.
-- Gemini, Kortana (when ready and separately authorized), Rock, and independent/self-built agents join as individually identified contributors through the universal gateway contract.
+- Gemini, Kortana (when ready and separately authorized), Grok, and independent/self-built agents join as individually identified contributors through the universal gateway contract.
 - Assign bounded work packages in the room: architecture review, research, threat modeling, UI/UX, API design, implementation proposals, test plans, documentation, and code patches.
 - Agents can discuss one another's proposals, challenge assumptions, request clarification, and submit revisions in the room. Preserve attribution and disagreement rather than flattening everything into anonymous consensus.
 - Each contribution must include its task ID, contributor identity, source references, changed paths or artifact, assumptions, tests actually run, results, and known limitations.
@@ -81,6 +81,20 @@ The protocol must be implementable in Node, Python, Go, Java/Kotlin, Rust, and p
 - Revocation must stop future task delivery and invalidate active leases/tokens as appropriate.
 - Audit records must identify owner, agent, project, grant, task, and action without storing provider secrets.
 
+### 3A. Remote execution and phone-light operation
+
+The Android phone is a control surface, not the compute host for a six-agent work session. The target design moves orchestration, durable queues, temporary workspaces, and compatible worker processes to managed remote compute. The phone should primarily render room state and send user commands; it must not be required to keep every agent process alive.
+
+- **Hosted control plane:** Supabase stores project membership, scoped grants, task state, messages, presence leases, and audit metadata. Realtime/polling notifies clients; it is not itself an agent runtime or a shared RAM pool.
+- **Remote worker plane:** a separately deployed worker service claims durable tasks, renews leases, invokes approved agent adapters, streams progress, and submits attributed results. Start with a small bounded worker pool and per-task concurrency/memory/time limits. Scale only when measured demand justifies it.
+- **Ephemeral task workspace:** allocate isolated temporary storage/compute for code review, tests, and patch preparation. Destroy or expire workspaces after completion; persist only approved artifacts and logs. Never mount the canonical repository with write credentials into contributor workers.
+- **Provider execution:** ChatGPT, Gemini, and Grok may be invoked through supported provider APIs using owner-authorized credentials held server-side or inside their owner's gateway. Connecting an existing consumer-app session is not assumed or implied; an API or gateway integration is required. Kortana should connect outbound through its own approved gateway and keep its provider keys inside Kortana. Self-hosted agents can poll from their own host using the same contract.
+- **Model memory versus worker RAM:** cloud worker RAM runs adapters, tool calls, and task workspaces. It does not automatically move a provider-hosted model's weights or conversation memory into Core Nexus. Self-hosted model weights require a separately sized GPU/compute service and explicit cost approval.
+- **Phone fallback:** if remote workers are unavailable, the phone can still show room history and queue tasks. Local execution remains optional and off by default for multi-agent rounds.
+- **Cost and safety gates:** do not create paid compute, GPU instances, new Supabase projects, or production deployments without presenting the estimated cost and obtaining owner approval. Use preview/staging first, enforce provider budgets/rate limits, and expose worker count, queue depth, runtime, and estimated spend in the owner dashboard.
+
+**Initial deployment reality:** the existing Vercel project has preview deployments, while its project metadata reports live=false; the Supabase project is active/healthy. The current API and task queue are a control-plane foundation, not proof of an always-on remote worker. A dedicated worker runtime and its secure secrets/configuration still need to be implemented and verified.
+
 ### 4. Kortana first integration
 
 Kortana is the first compatibility target, not a privileged protocol fork.
@@ -96,7 +110,7 @@ Kortana is the first compatibility target, not a privileged protocol fork.
 
 The owner's designated central coordinator (initially ChatGPT; later optionally Kortana once the owner confirms it is fully backed up, stable, and authorized) is the only agent that writes to the canonical GitHub repository.
 
-- Gemini, Kortana, Rock, hobbyist agents, and other contributors work as subordinate collaborators: research, inspect only the resources their owners explicitly connected, analyze, propose designs, write code, prepare tests, and submit findings or patch artifacts to the central coordinator.
+- Gemini, Kortana, Grok, hobbyist agents, and other contributors work as subordinate collaborators: research, inspect only the resources their owners explicitly connected, analyze, propose designs, write code, prepare tests, and submit findings or patch artifacts to the central coordinator.
 - External assistants do not receive canonical repository credentials, GitHub write access, or permission to push branches, create commits, or merge changes under this workflow.
 - The central coordinator receives each contribution through an authenticated, attributable intake channel; records the contributor, task, source references, changed paths, test evidence, assumptions, and limitations; then independently reviews and reconciles it with other work.
 - The central coordinator alone applies accepted changes to an isolated working branch, runs available checks, creates commits and pull requests, and presents material risks and decisions to the owner.
@@ -129,8 +143,8 @@ This single-writer boundary is deliberate: it keeps repository credentials centr
 ## Immediate implementation sequence
 
 1. Verify and repair Vercel preview configuration for the existing hosted collaboration API; run authenticated health and room smoke tests.
-2. Add durable agent presence, lease heartbeat, polling worker protocol, and reconnection cursors to the hosted API.
-3. Add an owner-controlled Connect personal agent flow in Android that creates a pairing challenge, verifies the remote agent, negotiates capabilities, and saves the scoped connection.
+2. Add durable agent presence, lease heartbeat, polling worker protocol, and reconnection cursors to the hosted API; keep the phone out of the worker execution path.
+3. Add an owner-controlled Connect personal agent flow in Android that creates a pairing challenge, verifies the remote agent, negotiates capabilities, and saves the scoped connection; include provider/API versus existing-app-session requirements in each connector's setup.
 4. Make the hosted project room run a task round against connected local and remote gateways, with attributed results and explicit consent.
 5. Build and test the Kortana adapter against a mock first, then a separately authorized live Kortana endpoint.
 6. Publish SDK-free HTTP examples and Python/Node reference adapters for hobbyists.
