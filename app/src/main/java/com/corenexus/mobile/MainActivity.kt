@@ -81,7 +81,7 @@ private fun saveTheme(context: Context, theme: NexusTheme) {
 }
 
 private fun themeColors(theme: NexusTheme): ColorScheme = when (theme) {
-    NexusTheme.BLUE_MARBLE -> darkColorScheme(primary = Color(0xFF9CCBFF), background = Color(0xFF061A42), surface = Color(0xFF0D2B61)
+    NexusTheme.BLUE_MARBLE -> darkColorScheme(primary = Color(0xFF9CCBFF), background = Color(0xFF061A42), surface = Color(0xFF0D2B61))
     NexusTheme.LIGHT -> lightColorScheme(primary = Color(0xFF374151), background = Color(0xFFF7F7F8), surface = Color.White)
     NexusTheme.RED_MARBLE -> darkColorScheme(primary = Color(0xFFFF6666), background = Color(0xFF160E14), surface = Color(0xFF251820))
     NexusTheme.MIDNIGHT -> darkColorScheme(primary = Color(0xFF8AB4FF), background = Color(0xFF0B0F1A), surface = Color(0xFF162036))
