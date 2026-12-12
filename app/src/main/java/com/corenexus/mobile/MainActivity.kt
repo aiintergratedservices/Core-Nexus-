@@ -225,8 +225,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
     }
     val matchingGatewayCount = matchingGatewayConnections.size
     val directProviders = ProviderRegistry.providers
-    var directProviderId by rememberSaveable { mutableStateOf(ProviderClient.PROVIDER_ID) }
-    val selectedDirectProvider = directProviders.firstOrNull { it.provider.providerId == directProviderId } ?: directProviders.first()
+    var selectedDirectProviderIds by remember { mutableStateOf(setOf(ProviderClient.PROVIDER_ID)) }
     var agentContributions by remember {
         mutableStateOf(matchingGatewayConnections.map { GatewayContribution(it.gatewayId, it.displayName, "ready", "") })
     }
@@ -363,14 +362,20 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
 
         Text("Optional direct-provider fallback", fontWeight = FontWeight.Bold)
         Text(
-            "Choose a configured provider. Save its key in Home > Key Vault. Owner-approved personal gateways remain the preferred path.",
+            "Choose one or more configured providers. Save each key in Home > Key Vault. Owner-approved personal gateways remain the preferred path.",
             style = MaterialTheme.typography.bodySmall
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             directProviders.forEach { configured ->
                 FilterChip(
-                    selected = directProviderId == configured.provider.providerId,
-                    onClick = { directProviderId = configured.provider.providerId },
+                    selected = selectedDirectProviderIds.contains(configured.provider.providerId),
+                    onClick = {
+                        selectedDirectProviderIds = if (selectedDirectProviderIds.contains(configured.provider.providerId)) {
+                            selectedDirectProviderIds - configured.provider.providerId
+                        } else {
+                            selectedDirectProviderIds + configured.provider.providerId
+                        }
+                    },
                     label = { Text(configured.displayName) },
                     enabled = !running
                 )
@@ -384,15 +389,11 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 status = null
                 scope.launch {
                     try {
-                        when (val result = runtime.runProvider(asked, selectedDirectProvider.provider.providerId)) {
-                            is ProviderResult.Success -> {
-                                status = "${selectedDirectProvider.displayName} direct fallback completed in ${result.elapsedMs} ms."
-                                prompt = ""
-                            }
-                            is ProviderResult.Error -> {
-                                status = "${selectedDirectProvider.displayName} request failed (${result.code}); details were recorded in the room."
-                            }
-                        }
+                        val turns = runtime.runProviders(asked, selectedDirectProviderIds)
+                        val succeeded = turns.count { it.result is ProviderResult.Success }
+                        val failed = turns.size - succeeded
+                        status = "$succeeded of ${turns.size} selected provider(s) responded; $failed failed."
+                        if (succeeded > 0) prompt = ""
                         messages.clear()
                         messages.addAll(runtime.messages.loadMessages())
                         events.clear()
@@ -401,16 +402,16 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (err: Exception) {
-                        error = err.message ?: "${selectedDirectProvider.displayName} request failed"
+                        error = err.message ?: "Direct provider request failed"
                         phase = ConvergencePhase.ERROR
                     } finally {
                         running = false
                     }
                 }
             },
-            enabled = prompt.isNotBlank() && !running,
+            enabled = prompt.isNotBlank() && selectedDirectProviderIds.isNotEmpty() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (running) "${selectedDirectProvider.displayName} responding..." else "Ask ${selectedDirectProvider.displayName} directly (optional fallback)") }
+        ) { Text(if (running) "Selected providers responding..." else "Ask selected provider(s) in parallel (optional fallback)") }
 
         Text("Owner decision", fontWeight = FontWeight.Bold)
         Text(
