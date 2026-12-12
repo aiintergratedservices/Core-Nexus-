@@ -41,12 +41,14 @@ test("discovers JSON-RPC binding and sends a standards-shaped SendMessage reques
       task: { id: "task-1", status: { state: "TASK_STATE_WORKING" } }
     }));
   };
-  const client = await A2AJsonRpcClient.discover("https://agent.example.test/.well-known/agent-card.json", { fetchImpl });
+  const client = await A2AJsonRpcClient.discover("https://agent.example.test/.well-known/agent-card.json", { fetchImpl, authorization: "Bearer owner-approved-token" });
   const result = await client.sendMessage("Only selected task context.");
   assert.equal(result.task.id, "task-1");
   assert.equal(calls[1].url, "https://agent.example.test/rpc");
   assert.equal(calls[1].init.method, "POST");
   assert.equal(calls[1].init.redirect, "error");
+  assert.equal(calls[0].init.headers.authorization, "Bearer owner-approved-token");
+  assert.equal(calls[1].init.headers.authorization, "Bearer owner-approved-token");
   assert.equal(calls[1].init.headers["A2A-Version"], A2A_JSONRPC_VERSION);
   assert.equal(calls[1].init.headers["content-type"], "application/json");
   const request = JSON.parse(calls[1].init.body);
@@ -91,6 +93,16 @@ test("requires exact JSON-RPC envelope correlation and sanitizes peer errors", a
     fetchImpl: async () => jsonResponse({ jsonrpc: "2.0", id: "wrong", result: { task: { id: "x" } } })
   });
   await assert.rejects(mismatch.sendMessage("hello"), /response envelope is invalid/);
+
+  const arrayResult = new A2AJsonRpcClient({
+    agentCard: card,
+    selectedInterface: card.supportedInterfaces[1],
+    fetchImpl: async (_url, init) => {
+      const request = JSON.parse(init.body);
+      return jsonResponse(rpcResponse(request.id, []));
+    }
+  });
+  await assert.rejects(arrayResult.sendMessage("hello"), /no result object/);
 
   const peerError = new A2AJsonRpcClient({
     agentCard: card,
