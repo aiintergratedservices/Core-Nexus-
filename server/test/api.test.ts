@@ -728,7 +728,7 @@ test("Core Nexus agent pairing creates a pending join request without a Supabase
   });
   assert.equal(authCalled, false);
   assert.equal(calls[0].name, "redeem_core_nexus_agent_invitation");
-  assert.equal(calls[0].args?.p_code_hash, "f6f16a7e2f2a7c6b7c9b7e6b5f3c5e8b4d4a9e2c6f0f9d3b7a4c1e8d2f6a9b5c");
+  assert.equal(calls[0].args?.p_code_hash, "66d34fba71f8f450f7e45598853e53bfc23bbd129027cbb131a2f4ffd7878cd0");
 });
 
 test("Core Nexus agent session validates a per-agent credential without Supabase Auth", async () => {
