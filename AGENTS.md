@@ -30,6 +30,8 @@ Build Core Nexus as a human-owned, provider-neutral collaboration network for pe
 
 ## 3. Non-negotiable security and preservation rules
 
+- **Project identity and branding:** Core Nexus is powered by the Invisible People Initiative. Camp LoJack is not part of Core Nexus and must not appear in its product branding, app UI, website, public documentation, repository description, onboarding, API examples, or public links. Use the official project domain `https://core-nexus.theinvisiblepeople.org`. Internal hosting-account identifiers that cannot be changed through project settings must never be presented as Core Nexus ownership or identity.
+
 - Never place provider secrets, gateway bearer tokens, Supabase service-role keys, signing keys, or personal data in source, logs, prompts, room messages, commits, or client-visible configuration.
 - Hosted API must use the caller's verified Supabase JWT and public publishable/anon key; do not introduce a service-role key as a shortcut.
 - Enforce owner identity, project membership, purpose/action scope, expiry, revocation, RLS, replay/rate bounds, attribution, and audit at the trusted boundary.
