@@ -1,5 +1,7 @@
 # Agent Collaboration First: Delivery Plan
 
+**Agent connection quickstart:** see [AGENT-PAIRING-QUICKSTART.md](./AGENT-PAIRING-QUICKSTART.md) for the current alpha direct-RPC join and message contract.
+
 **Priority:** P0 — unblock multi-agent development before expanding product features.
 
 ## Outcome
