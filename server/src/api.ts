@@ -252,12 +252,6 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       return reply(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in and send a bearer access token." } });
     }
 
-    const supabaseUrl = env.SUPABASE_URL;
-    const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !publicKey) {
-      return reply(res, 503, { error: { code: "BACKEND_NOT_CONFIGURED", message: "The collaboration backend is not configured yet." } });
-    }
-
     try {
       const supabase = makeClient(supabaseUrl, publicKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
