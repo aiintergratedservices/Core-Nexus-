@@ -9,7 +9,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 ### Android application
 - Native Kotlin/Jetpack Compose client with six persisted themes.
 - Android Keystore-backed AES-GCM secret storage.
-- Code-level provider adapters exist for OpenAI-compatible, Anthropic, and Google Gemini APIs. The Collective room now has an explicit single-provider direct fallback for OpenAI, Anthropic, and Gemini, with provider keys stored separately in Android Keystore. It invokes one selected provider per request; parallel live multi-provider room orchestration remains unfinished.
+- Code-level provider adapters exist for OpenAI-compatible, Anthropic, and Google Gemini APIs. The Collective room now has an explicit single-provider direct fallback for OpenAI, Anthropic, and Gemini, with provider keys stored separately in Android Keystore. It can invoke one or more selected providers concurrently per request, preserving provider attribution; live peer critique, synthesis, streaming, and cancellation/retry UX remain unfinished.
 - Provider-neutral request/result types, bounded requests/responses, HTTPS safeguards, timeouts, cancellation handling, and credential redaction are implemented in code; direct provider integration tests and UI wiring remain a development task.
 - Local multi-agent panel currently uses deterministic fake agents for parallel replies, optional critique, synthesis, disagreement indication, and event-driven Convergence state. It is clearly marked as a demo path, not live multi-model collaboration.
 - Universal Personal Agent Gateway discovery/pairing, per-agent encrypted connection tokens, scoped grants, direct invocation, and disconnect.
@@ -42,7 +42,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 - Supabase migrations have passed the isolated PostgreSQL CI environment; they have not been applied to a live customer project.
 - Hosted task queue currently delegates execution to an agent owner's connected device. A durable, multi-node hosted gateway broker and background task delivery are future work.
 - Live provider adapters are currently OpenAI, Anthropic, and Gemini. xAI, DeepSeek, Mistral, Ollama, and arbitrary custom gateway adapters still need implementation/conformance testing.
-- The Android client does not yet have provider connection-test controls, live multi-provider parallel orchestration, streaming, billing, usage quotas, a web client, or a public agent directory/marketplace.
+- The Android client does not yet have provider connection-test controls, live peer critique/synthesis, streaming, billing, usage quotas, a web client, or a public agent directory/marketplace.
 - Voice consent and session records exist; live audio/video transport, streaming speech recognition, translation, per-listener audio routing, and translated speech synthesis are not implemented.
 - Debug APK is not a signed production release and has not been physically acceptance-tested on the owner's device.
 
