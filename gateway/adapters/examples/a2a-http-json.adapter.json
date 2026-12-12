@@ -14,7 +14,7 @@
     "role": "client",
     "transport": "https",
     "endpoint": "https://agent.example.invalid/a2a/v1",
-    "authMethods": ["bearer", "oauth2", "oidc"],
+    "authMethods": ["bearer"],
     "runtime": "managed-connector",
     "frameworks": ["any-a2a-1.0-compatible-agent"],
     "languages": ["any"]
