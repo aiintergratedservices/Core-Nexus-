@@ -16,6 +16,7 @@ test("adapter manifest schema is valid JSON Schema 2020-12", async () => {
 for (const example of [
   "examples/minimal-webhook.adapter.json",
   "examples/a2a-http-json.adapter.json",
+  "examples/mcp-streamable-http.adapter.json",
   "examples/manual-relay.adapter.json",
 ]) {
   test(`${example} declares safe, bounded compatibility`, async () => {

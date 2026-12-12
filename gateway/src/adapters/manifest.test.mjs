@@ -10,11 +10,13 @@ const schema = JSON.parse(await readFile(new URL("adapter-manifest.schema.json",
 const webhook = JSON.parse(await readFile(new URL("examples/minimal-webhook.adapter.json", root), "utf8"));
 const manual = JSON.parse(await readFile(new URL("examples/manual-relay.adapter.json", root), "utf8"));
 const a2a = JSON.parse(await readFile(new URL("examples/a2a-http-json.adapter.json", root), "utf8"));
+const mcp = JSON.parse(await readFile(new URL("examples/mcp-streamable-http.adapter.json", root), "utf8"));
 
 test("accepts the documented webhook and manual relay manifests", () => {
   assert.deepEqual(validateAdapterManifest(webhook, schema), { valid: true, errors: [] });
   assert.deepEqual(validateAdapterManifest(manual, schema), { valid: true, errors: [] });
   assert.deepEqual(validateAdapterManifest(a2a, schema), { valid: true, errors: [] });
+  assert.deepEqual(validateAdapterManifest(mcp, schema), { valid: true, errors: [] });
 });
 
 test("rejects unknown fields instead of silently accepting unreviewed metadata", () => {
@@ -105,4 +107,14 @@ test("managed remote connectors are subject to the same endpoint safety checks",
   const result = validateAdapterManifest(insecure, schema);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((error) => error.includes("HTTPS")));
+});
+
+test("MCP adapter manifest requests explicit owner-scoped capabilities", () => {
+  assert.equal(mcp.integration.protocol, "mcp");
+  assert.equal(mcp.integration.protocolVersion, "2026-07-28");
+  assert.ok(mcp.capabilities.includes("mcp.tools.call"));
+  assert.ok(mcp.capabilities.includes("mcp.resources.read"));
+  assert.ok(mcp.capabilities.includes("mcp.prompts.get"));
+  assert.equal(mcp.features.cancellation, false);
+  assert.equal(mcp.features.longRunningTasks, false);
 });

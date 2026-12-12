@@ -145,6 +145,60 @@
       "category": "security",
       "expected": "reject",
       "description": "Never follow A2A redirects while an authorization header may be present."
+    },
+    {
+      "id": "mcp.version.auto-modern-legacy",
+      "category": "protocol",
+      "expected": "negotiate",
+      "description": "Negotiate modern 2026-07-28 when offered and support explicit legacy fallback without silent downgrade from pinned modern mode."
+    },
+    {
+      "id": "mcp.transport.redirect-credentials",
+      "category": "security",
+      "expected": "reject",
+      "description": "Reject redirects to prevent bearer credentials being sent to a different origin."
+    },
+    {
+      "id": "mcp.grant.tool-exact-allowlist",
+      "category": "authorization",
+      "expected": "deny",
+      "description": "Tool calls are allowed only for exact tool names present in the live owner-approved grant."
+    },
+    {
+      "id": "mcp.grant.resource-uri-allowlist",
+      "category": "authorization",
+      "expected": "deny",
+      "description": "Resource reads are allowed only for exact resource URIs present in the grant."
+    },
+    {
+      "id": "mcp.grant.prompt-name-allowlist",
+      "category": "authorization",
+      "expected": "deny",
+      "description": "Prompt retrieval is allowed only for exact prompt names present in the grant."
+    },
+    {
+      "id": "mcp.grant.live-revocation",
+      "category": "authorization",
+      "expected": "deny",
+      "description": "Recheck owner grant and revocation state before every MCP operation."
+    },
+    {
+      "id": "mcp.endpoint.private-network",
+      "category": "security",
+      "expected": "reject",
+      "description": "Reject private/local address literals; enforce DNS/IP egress controls against private DNS resolution and rebinding."
+    },
+    {
+      "id": "mcp.stdio-no-unreviewed-process",
+      "category": "security",
+      "expected": "reject",
+      "description": "Do not launch arbitrary local MCP server commands without an owner-installed sandboxed connector."
+    },
+    {
+      "id": "mcp.result-bounds",
+      "category": "security",
+      "expected": "reject",
+      "description": "Enforce owner-approved input/output size and operation budgets."
     }
   ]
 }

@@ -47,6 +47,12 @@ Treat protocol versions as negotiated compatibility, not permanent constants. Th
 - **MCP:** the current specification baseline is **2026-07-28**. New Streamable HTTP clients must follow its stateless request model; do not implement the retired initialize/initialized handshake or depend on the old `Mcp-Session-Id` header for this baseline. Requests carry the protocol version and client metadata, and Streamable HTTP uses `Mcp-Method` and `Mcp-Name` routing headers. Tasks are an extension, and authorization now favors Client ID Metadata Documents over Dynamic Client Registration. Use the official maintained SDKs rather than inventing an MCP wire implementation. See the [official MCP 2026-07-28 release notes](https://blog.modelcontextprotocol.io/posts/2026-07-28/).
 - Older deployed A2A/MCP agents remain important. Support them through explicitly versioned compatibility adapters and conformance tests; never claim current-spec compatibility based only on a legacy handshake.
 
+### Implemented adapter milestones
+
+- **A2A 1.0 HTTP+JSON client:** merged in PR #47. It discovers Agent Cards, selects a supported HTTP+JSON 1.0 interface, sends text messages, reads/cancels tasks, and enforces HTTPS, redirect, size, timeout, signature-verification, and explicit owner-grant boundaries. JSON-RPC, gRPC, streaming, media, OAuth acquisition, inbound A2A server, and DNS pinning remain follow-on work.
+- **MCP Streamable HTTP client:** implementation in progress on branch `feat/mcp-2026-client`. It uses the official TypeScript SDK v2.5.0, negotiates modern 2026-07-28 or legacy eras, and applies exact owner-approved tool/resource/prompt allowlists with live grant/revocation checks and operation/input/output budgets. Local stdio is deliberately excluded until a sandboxed owner-installed process runner exists.
+- Both adapters are experimental. A manifest, passing mock tests, or a successful CI run is not the same as full external conformance certification or a production security audit.
+
 ### Tier 2 — common transports and runtimes
 
 - HTTP/JSON and JSON-RPC 2.0.
