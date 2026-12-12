@@ -199,6 +199,8 @@ export class A2AJsonRpcClient {
     const hasTask = result.task !== undefined;
     const hasMessage = result.message !== undefined;
     if (hasTask === hasMessage) throw Object.assign(new Error("A2A SendMessage result must contain exactly one task or message"), { code: "A2A_INVALID_RESPONSE" });
+    if (hasTask && typeof result.task?.id !== "string") throw Object.assign(new Error("A2A SendMessage task result is invalid"), { code: "A2A_INVALID_RESPONSE" });
+    if (hasMessage && typeof result.message?.messageId !== "string") throw Object.assign(new Error("A2A SendMessage message result is invalid"), { code: "A2A_INVALID_RESPONSE" });
     return result;
   }
 
@@ -232,7 +234,7 @@ export class A2AJsonRpcClient {
     if (historyLength !== undefined && (!Number.isInteger(historyLength) || historyLength < 0 || historyLength > 100)) throw new RangeError("historyLength must be between 0 and 100");
     if (statusTimestampAfter !== undefined && (typeof statusTimestampAfter !== "string" || !Number.isFinite(Date.parse(statusTimestampAfter)))) throw new TypeError("statusTimestampAfter must be an ISO date-time");
     if (includeArtifacts !== undefined && typeof includeArtifacts !== "boolean") throw new TypeError("includeArtifacts must be boolean");
-    return this.#rpc("ListTasks", {
+    const result = await this.#rpc("ListTasks", {
       ...(this.interface.tenant ? { tenant: this.interface.tenant } : {}),
       ...(contextId ? { contextId } : {}),
       ...(status ? { status } : {}),
@@ -242,6 +244,10 @@ export class A2AJsonRpcClient {
       ...(statusTimestampAfter ? { statusTimestampAfter } : {}),
       ...(includeArtifacts !== undefined ? { includeArtifacts } : {})
     }, { signal });
+    if (!Array.isArray(result.tasks) || typeof result.nextPageToken !== "string" || !Number.isInteger(result.pageSize) || !Number.isInteger(result.totalSize)) {
+      throw Object.assign(new Error("A2A ListTasks result is invalid"), { code: "A2A_INVALID_RESPONSE" });
+    }
+    return result;
   }
 }
 
