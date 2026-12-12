@@ -37,4 +37,15 @@ For every feature, Core Nexus uses the intersection of the adapter's declared fe
 
 The conformance directory defines portable cases independent of any one framework or SDK. A future runner should consume the fixtures in Python, Node, Go, Rust, Java, .NET, and other implementations. Test evidence must include exact adapter version, protocol revision, runner version, timestamp, passed/failed cases, and security findings.
 
-This first milestone defines metadata and examples only. Runtime adapter execution, signed package distribution, automated sandboxing, and the cross-language conformance runner remain implementation work.
+## Validate a manifest locally
+
+From `gateway/`:
+
+```sh
+npm test
+npm run validate:adapter -- adapters/examples/minimal-webhook.adapter.json
+```
+
+The validator checks the published schema keywords currently used by the manifest, rejects unknown fields, requires HTTPS for remote services, rejects private/local IP literals and embedded endpoint credentials, and verifies requested permissions are declared capabilities. Capability negotiation is fail-closed across declared, conformance-tested, platform-supported, owner-granted, and project-policy capabilities/features.
+
+Validation is not a compatibility certification, a security audit, owner approval, or permission to execute a connector. DNS resolution and outbound request policy must still be enforced by the eventual network execution boundary to prevent DNS rebinding and SSRF. This first runtime milestone does not execute third-party adapter code, fetch remote manifests, or persist an adapter registry. Signed distribution, sandboxed execution, protocol bridges, and a cross-language conformance runner remain future work.
