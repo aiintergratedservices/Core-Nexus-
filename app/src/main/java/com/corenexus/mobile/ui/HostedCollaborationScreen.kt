@@ -134,6 +134,7 @@ fun HostedCollaborationScreen() {
     var inviteProjectId by rememberSaveable { mutableStateOf("") }
     var roomInviteRole by rememberSaveable { mutableStateOf("contributor") }
     var roomInviteCode by remember { mutableStateOf("") }
+    var agentCredential by remember { mutableStateOf("") }
     var roomInviteId by remember { mutableStateOf("") }
     var roomInviteProjectId by remember { mutableStateOf("") }
     var roomJoinCode by remember { mutableStateOf("") }
@@ -583,6 +584,30 @@ fun HostedCollaborationScreen() {
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Load join requests") }
+                            if (agentCredential.isNotBlank()) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("One-time Kortana/agent credential", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "This credential is shown only once. It grants only the approved room role and expires after 30 days. Treat it like a password.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(agentCredential, style = MaterialTheme.typography.bodySmall)
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(agentCredential))
+                                            status = "One-time agent credential copied. Deliver it only to the approved agent through a secure channel."
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Copy agent credential") }
+                                    OutlinedButton(
+                                        onClick = { agentCredential = "" },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Hide credential") }
+                                }
+                            }
                             roomJoinRequests.forEach { joinRequest ->
                                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("${joinRequest.displayName} · ${joinRequest.subjectType}", style = MaterialTheme.typography.titleSmall)
@@ -595,11 +620,15 @@ fun HostedCollaborationScreen() {
                                                     scope.launch {
                                                         busy = true
                                                         try {
-                                                            api.reviewRoomJoinRequest(selectedProjectId, joinRequest.id, true)
+                                                            agentCredential = api.reviewRoomJoinRequest(selectedProjectId, joinRequest.id, true).orEmpty()
                                                             roomJoinRequests.clear()
                                                             roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
                                                             refreshRoom()
-                                                            status = "${joinRequest.displayName} approved for this room."
+                                                            status = if (agentCredential.isNotBlank()) {
+                                                                "${joinRequest.displayName} approved. Copy the one-time agent credential and deliver it securely to that agent."
+                                                            } else {
+                                                                "${joinRequest.displayName} approved for this room."
+                                                            }
                                                         } catch (e: Exception) { error = e.message?.take(240) ?: "Could not approve join request." }
                                                         finally { busy = false }
                                                     }
