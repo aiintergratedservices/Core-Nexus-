@@ -64,11 +64,10 @@ A2A adapter implementation (active branch):
 
 
 
-MCP adapter implementation (active branch):
-- Branch `feat/mcp-2026-client` builds a remote Streamable HTTP client on the official `@modelcontextprotocol/client@2.5.0` SDK. The SDK is an optional peer dependency so base gateway users do not install it unless needed.
-- `gateway/src/adapters/mcp/client.mjs` supports auto modern/legacy negotiation, modern pinning, bearer token callbacks or SDK OAuth provider, tool discovery/call, resource discovery/read, prompt discovery/get, exact allowlists, live grant/revocation callback, operation budgets, input/output limits, progress and bounded total call timeout.
+MCP adapter PR #48 is open: https://github.com/aiintergratedservices/Core-Nexus-/pull/48. Branch `feat/mcp-2026-client`, head `836559ff719817886dc0c6e96c1f194779a346ab`, based on main `13dccc149b2dc6359c039cb9d4abf60324f1baab`.
+- Uses official `@modelcontextprotocol/client@2.5.0` SDK as an optional peer dependency; remote Streamable HTTP only. It supports modern 2026-07-28 pinning or auto modern/legacy negotiation, owner-provided bearer token callback or SDK OAuth client provider, tool discovery/call, resource discovery/read, prompt discovery/get, exact allowlists, live grant/revocation callback, operation budgets, input/output limits, progress and bounded total call timeout.
 - Local stdio process launch is intentionally not implemented; it needs a sandboxed owner-installed runner. Tasks extension, resource subscriptions, cancellation UI, file export, and DNS pinning/egress enforcement remain unimplemented.
-- Dependency-free mock tests and an actual official-SDK in-process integration smoke test are added. CI adds a separate job installing pinned client/server SDK v2.5.0 for the modern protocol integration test. Latest gateway/CodeQL results are pending until PR is opened.
+- Gateway CI run #136 (`48918451768`) passed Node gateway/adapter tests, Python SDK tests, and the real in-process MCP 2026-07-28 SDK integration smoke test using official client/server v2.5.0. CodeQL run #86 (`48918451730`) passed JavaScript/TypeScript and Java/Kotlin analysis. The MCP adapter remains experimental; CI is not a full external conformance certification or security audit.
 - Next: complete CI, fix all failures, update handoff, open PR, and merge only when gateway/Python/MCP SDK tests and CodeQL pass.
 
 ## Merged implementation baseline
