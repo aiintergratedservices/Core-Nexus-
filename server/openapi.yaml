@@ -115,6 +115,373 @@ paths:
         '200': {description: Invitation revoked}
         '403': {description: Only the project owner can revoke}
         '404': {description: Active invitation not found}
+  /agent-tasks/{taskId}/checkpoint:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Save a bounded resume checkpoint for a claimed task. Only the authenticated owner of the target agent may save it while the task scope remains active.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [checkpoint]
+              properties:
+                checkpoint:
+                  type: object
+                  required: [completedWork, changedFiles, testCommands, unresolvedQuestions, risks, nextAction, resumePrompt, status]
+                  properties:
+                    completedWork: {type: string, minLength: 1, maxLength: 4000}
+                    changedFiles: {type: array, maxItems: 50, items: {type: string, maxLength: 256}}
+                    artifactRef: {type: string, maxLength: 1024}
+                    testCommands: {type: array, maxItems: 20, items: {type: string, maxLength: 500}}
+                    testResults: {type: string, maxLength: 4000}
+                    unresolvedQuestions: {type: array, maxItems: 20, items: {type: string, maxLength: 500}}
+                    risks: {type: array, maxItems: 20, items: {type: string, maxLength: 500}}
+                    nextAction: {type: string, minLength: 1, maxLength: 2000}
+                    resumePrompt: {type: string, minLength: 1, maxLength: 4000}
+                    branch: {type: string, maxLength: 255}
+                    commitSha: {type: string, pattern: '^[0-9a-fA-F]{7,40}    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      responses:
+        '200': {description: Attributed project messages}
+        '403': {description: Membership denied}
+    post:
+      description: Append a human or delegated agent contribution. Coordinator/system records are backend-owned; messages are immutable to authenticated clients.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [participantId, kind, content]
+              properties:
+                participantId: {type: string, format: uuid}
+                kind: {type: string, enum: [human, agent]}
+                content: {type: string, minLength: 1, maxLength: 100000}
+                provenance: {type: object}
+      responses:
+        '201': {description: Message appended}
+        '403': {description: Membership or delegation denied}
+  /projects/{projectId}/members:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      responses:
+        '200': {description: Active project members}
+  /projects/{projectId}/gateway-participants:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      description: Register the authenticated project member's already-authorized local personal gateway as an attributed gateway participant. No provider credentials are uploaded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gatewayId, displayName]
+              properties:
+                gatewayId: {type: string, minLength: 1, maxLength: 256}
+                displayName: {type: string, minLength: 1, maxLength: 120}
+      responses:
+        '201': {description: Gateway participant registered}
+        '403': {description: Caller is not a member of the project}
+  /projects/{projectId}/members/{participantId}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - in: path
+        name: participantId
+        required: true
+        schema: {type: string, format: uuid}
+    delete:
+      responses:
+        '200': {description: Membership removed}
+        '404': {description: Membership not found}
+  /invitations:
+    get:
+      description: List pending invitations addressed to the authenticated owner.
+      responses:
+        '200': {description: Pending invitations for the current owner}
+  /projects/{projectId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      responses:
+        '200': {description: Invitations visible to inviter or invitee}
+    post:
+      description: Invite an authenticated owner by their Supabase auth subject. Invitee acceptance is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inviteeAuthSubject]
+              properties:
+                inviteeAuthSubject: {type: string, format: uuid}
+                role: {type: string, enum: [contributor, observer]}
+                expiresAt: {type: string, format: date-time}
+      responses:
+        '201': {description: Invitation created}
+        '403': {description: Only the project owner can invite}
+  /invitations/{invitationId}/accept:
+    parameters:
+      - in: path
+        name: invitationId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                displayName: {type: string, maxLength: 120}
+                subjectType: {type: string, enum: [human, agent, gateway]}
+                externalSubject: {type: string, maxLength: 256}
+      responses:
+        '200': {description: Invitation accepted}
+        '403': {description: Invitation is not addressed to the authenticated owner}
+  /projects/{projectId}/delegations:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      responses:
+        '200': {description: Delegations visible to the owner/project owner}
+    post:
+      description: Create a least-privilege, expiring delegation for an owner-controlled participant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subjectParticipantId, purpose, allowedActions, dataReferences, consentReceipt, expiresAt]
+              properties:
+                subjectParticipantId: {type: string, format: uuid}
+                purpose: {type: string, maxLength: 500}
+                allowedActions:
+                  type: array
+                  items: {type: string, enum: [read_selected_context, contribute, critique, invoke_provider]}
+                dataReferences: {type: array, items: {type: string}}
+                providerAllowlist: {type: array, items: {type: string}}
+                consentReceipt: {type: object}
+                expiresAt: {type: string, format: date-time}
+      responses:
+        '201': {description: Delegation created}
+        '403': {description: Owner, membership, or delegation scope denied}
+  /delegations/{delegationId}/revoke:
+    parameters:
+      - in: path
+        name: delegationId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      responses:
+        '200': {description: Delegation revoked}
+        '404': {description: Active delegation not found}
+  /me:
+    get:
+      description: Bootstrap and return the authenticated owner's stable human participant identity.
+      responses:
+        '200': {description: Current human participant}
+        '401': {description: Authentication required}
+  /projects/{projectId}/agent-grants:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: Return only safe delegation scope metadata to project members. Private data references, provider allowlists, consent receipts, and owner IDs are excluded.
+      responses:
+        '200': {description: Agent contribution grants visible in this project}
+        '403': {description: Membership denied}
+  /projects/{projectId}/agent-tasks:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List project tasks visible to active project members. Task input is project-visible.
+      responses:
+        '200': {description: Shared project agent tasks}
+        '403': {description: Membership denied}
+    post:
+      description: Queue a task for an agent whose owner has an active contribution delegation for the exact purpose. The agent owner claims and executes it on their own device; gateway tokens never enter the hosted API.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requesterParticipantId, targetParticipantId, purpose, input]
+              properties:
+                requesterParticipantId: {type: string, format: uuid}
+                targetParticipantId: {type: string, format: uuid}
+                purpose: {type: string, minLength: 1, maxLength: 500}
+                input: {type: string, minLength: 1, maxLength: 4000}
+                expiresAt: {type: string, format: date-time, description: Must be within 24 hours}
+      responses:
+        '201': {description: Task queued}
+        '400': {description: Invalid task}
+        '403': {description: Target owner has not approved this exact purpose}
+  /agent-tasks/{taskId}/claim:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Claim a queued task as the owner of its target agent participant.
+      responses:
+        '200': {description: Task claimed}
+        '403': {description: Not the target agent owner or delegation inactive}
+        '409': {description: Task is no longer claimable}
+  /agent-tasks/{taskId}/complete:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Complete a claimed task. The database atomically appends an attributed agent message and marks the task completed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [output]
+              properties:
+                output: {type: string, minLength: 1, maxLength: 100000}
+      responses:
+        '200': {description: Task completed and attributed message appended}
+        '403': {description: Target owner or active delegation check failed}
+        '409': {description: Task is not active}
+  /agent-tasks/{taskId}/fail:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Mark a claimed task failed using a short machine-readable code only; raw exception text is not accepted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [failureCode]
+              properties:
+                failureCode: {type: string, pattern: '^[a-zA-Z0-9_]{1,64}$'}
+      responses:
+        '200': {description: Task marked failed}
+        '403': {description: Only the target owner may fail the task}
+  /agent-tasks/{taskId}/cancel:
+    parameters:
+      - in: path
+        name: taskId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Cancel a queued or claimed task as its requester, target agent owner, or project owner.
+      responses:
+        '200': {description: Task cancelled}
+        '403': {description: Caller is outside the cancellation scope}
+        '409': {description: Task can no longer be cancelled}
+  /projects/{projectId}/voice-sessions:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List active voice sessions visible to the authenticated project member so each participant can record consent for the same session.
+      responses:
+        '200': {description: Active project voice sessions}
+        '403': {description: Caller is not a project member}
+  /voice/sessions:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId]
+              properties:
+                projectId: {type: string, format: uuid}
+      responses:
+        '201': {description: Voice session created; media transport is not implied}
+  /voice/sessions/{sessionId}/consents/me:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      description: Retrieve only the authenticated participant's saved consent for this session. If no record exists, return all capabilities disabled; this endpoint never returns another participant's consent.
+      responses:
+        '200': {description: Current participant's consent, defaulting to all false when no record exists}
+        '401': {description: Authentication required}
+        '403': {description: Session or participant scope denied}
+  /voice/sessions/{sessionId}/consents:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [participantId, transcription, translation, synthesis, voicePreservingDubbing]
+              properties:
+                participantId: {type: string, format: uuid}
+                transcription: {type: boolean}
+                translation: {type: boolean}
+                synthesis: {type: boolean}
+                voicePreservingDubbing: {type: boolean}
+      responses:
+        '200': {description: Participant consent updated}
+        '403': {description: Participant ownership or membership denied}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    projectId:
+      in: path
+      name: projectId
+      required: true
+      schema: {type: string, format: uuid}
+}
+                    status: {type: string, enum: [paused, blocked, completed]}
+      responses:
+        '201': {description: Checkpoint saved}
+        '403': {description: Caller does not own the target agent or its task grant is inactive}
+        '409': {description: Task is not in a checkpointable state}
+    get:
+      description: Retrieve a task checkpoint for its requester owner, target agent owner, or project owner.
+      responses:
+        '200': {description: Checkpoint data, or null when no checkpoint exists}
+        '403': {description: Caller is outside the task/project scope}
+  /projects/{projectId}/agent-checkpoints:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List recent attributed task checkpoints visible to project members for durable collaboration handoff.
+      responses:
+        '200': {description: Recent project task checkpoints}
+        '403': {description: Project membership required}
   /projects/{projectId}/messages:
     parameters:
       - $ref: '#/components/parameters/projectId'
