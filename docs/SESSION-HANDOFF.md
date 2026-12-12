@@ -3,7 +3,7 @@
 **Last reconciled:** 2026-12-12 UTC  
 **Repository:** https://github.com/aiintergratedservices/Core-Nexus-  
 **Default branch:** `main`  
-**Main HEAD at checkpoint:** `ed48f885c560fe8e396d9c423e535d8031722e3f`  
+**Main HEAD at checkpoint:** `13dccc149b2dc6359c039cb9d4abf60324f1baab`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
 **Android version:** `6.0.0-alpha.5`  
@@ -56,12 +56,20 @@ No application code, database, migration, environment variable, secret, deployme
 
 
 A2A adapter implementation (active branch):
-- A2A client PR #47 is open: https://github.com/aiintergratedservices/Core-Nexus-/pull/47. Branch `feat/a2a-http-json-client-main`, latest head `01de7d0a7842c1288dde4b7220e28ecfd6adf41d`, based on merged main baseline `ed48f885c560fe8e396d9c423e535d8031722e3f`.
-- Adds outbound A2A 1.0 HTTP+JSON: Agent Card discovery, preference-ordered interface selection, version/tenant headers, text `message:send`, task lookup/cancellation, explicit owner-provided Authorization value, signature-verifier hook, explicit cross-origin opt-in, HTTPS/loopback rules, redirect rejection, bounded response/discovery sizes, timeouts, cancellation, and strict query/private-address checks.
-- Adds A2A adapter manifest, conformance cases, usage/security docs, and mock-based tests. Gateway CI run #132 (`48917704559`) passed Node gateway/adapter tests and Python SDK tests. CodeQL run #82 (`48917704616`) passed JavaScript/TypeScript and Java/Kotlin analysis. An earlier test run caught a direct-constructor query-parameter validation gap; this was fixed and the latest complete run is green.
-- Limitations remain explicit: A2A JSON-RPC/gRPC, streaming, files/media, push notifications, OAuth token acquisition, inbound A2A server, automatic registry, and DNS pinning/egress enforcement are not implemented. DNS rebinding/private resolution must be blocked by deployment outbound network policy. This adapter is experimental and not conformance-certified.
+- A2A client PR #47 merged to main as `13dccc149b2dc6359c039cb9d4abf60324f1baab`: https://github.com/aiintergratedservices/Core-Nexus-/pull/47. It adds the outbound A2A 1.0 HTTP+JSON client, manifest, conformance cases, docs, and tests.
+- A2A CI run #132 (`48917704559`) passed Node gateway/adapter tests and Python SDK tests. CodeQL run #82 (`48917704616`) passed JavaScript/TypeScript and Java/Kotlin analysis. An earlier test run caught a direct-constructor query-parameter validation gap; it was fixed before merge.
+- A2A limitations remain explicit: JSON-RPC/gRPC, streaming, files/media, push notifications, OAuth token acquisition, inbound A2A server, automatic registry, and DNS pinning/egress enforcement are not implemented. DNS rebinding/private resolution must be blocked by deployment outbound network policy. This adapter is experimental and not conformance-certified.
 - Current official standards baseline: A2A 1.0.0 and MCP 2026-07-28; see linked references in `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md`.
 - Next: merge PR #47 after reviewing latest PR state; then implement MCP using the official TypeScript SDK v2 (`@modelcontextprotocol/client` 2.5.0, verified in its official package manifest), with explicit `versionNegotiation: { mode: 'auto' }` or pinned modern mode and legacy support kept distinct.
+
+
+
+MCP adapter implementation (active branch):
+- Branch `feat/mcp-2026-client` builds a remote Streamable HTTP client on the official `@modelcontextprotocol/client@2.5.0` SDK. The SDK is an optional peer dependency so base gateway users do not install it unless needed.
+- `gateway/src/adapters/mcp/client.mjs` supports auto modern/legacy negotiation, modern pinning, bearer token callbacks or SDK OAuth provider, tool discovery/call, resource discovery/read, prompt discovery/get, exact allowlists, live grant/revocation callback, operation budgets, input/output limits, progress and bounded total call timeout.
+- Local stdio process launch is intentionally not implemented; it needs a sandboxed owner-installed runner. Tasks extension, resource subscriptions, cancellation UI, file export, and DNS pinning/egress enforcement remain unimplemented.
+- Dependency-free mock tests and an actual official-SDK in-process integration smoke test are added. CI adds a separate job installing pinned client/server SDK v2.5.0 for the modern protocol integration test. Latest gateway/CodeQL results are pending until PR is opened.
+- Next: complete CI, fix all failures, update handoff, open PR, and merge only when gateway/Python/MCP SDK tests and CodeQL pass.
 
 ## Merged implementation baseline
 
