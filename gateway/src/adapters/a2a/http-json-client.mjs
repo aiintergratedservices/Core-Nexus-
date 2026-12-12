@@ -11,7 +11,7 @@ function safeRemoteUrl(value, { allowLoopbackHttp = false } = {}) {
   let url;
   try { url = new URL(value); } catch { throw new TypeError("A valid absolute A2A URL is required"); }
   if (url.username || url.password) throw new Error("A2A URLs must not contain embedded credentials");
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   const loopback = host === "localhost" || host === "::1" || host === "127.0.0.1" || host === "::ffff:127.0.0.1";
   if (url.protocol !== "https:" && !(allowLoopbackHttp && loopback && url.protocol === "http:")) {
     throw new Error("A2A remote connections require HTTPS; HTTP is allowed only for explicitly enabled loopback development");
