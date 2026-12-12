@@ -109,7 +109,7 @@ Never add a Supabase service-role key. Never decrypt or print environment values
 
 ## Highest-priority next action — P0 backend connection
 
-1. Trigger a fresh Vercel preview deployment so it receives the new preview environment variables; confirm build status and inspect logs if it fails.
+1. After the Vercel deployment API limit resets, trigger a fresh Vercel preview deployment so it receives the new preview environment variables; confirm build status and inspect logs if it fails.
 2. Smoke-test `GET /api/v1/health` and verify the hosted API recognizes Supabase configuration without exposing credentials.
 3. Configure Supabase Auth redirect URLs/provider settings only after reviewing the app's intended sign-in flow; do not guess owner-facing redirect domains.
 4. Run two-owner integration tests for bootstrap, room creation, invitation/acceptance, membership isolation, message Realtime, gateway registration, explicit delegation, task claim/complete/fail/cancel, and revocation.
