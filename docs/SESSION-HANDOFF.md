@@ -188,3 +188,14 @@ Android:
 ## Session closeout
 
 Before stopping, update this file with UTC timestamp, exact branch/main SHAs, PR/commit links, test/CI results, live service status (names/status only), blockers, approvals required, and the next single actionable task.
+
+
+## Visual identity implementation checkpoint — 2026-12-11
+
+- User clarified the signature finishes: blue marble must be predominantly rich blue with only small, restrained white mineral veins; red marble should remain predominantly black with stronger crimson veins.
+- Branch: `feat/signature-marble-backgrounds`.
+- Latest branch commit: `924323e93c7d71586ecc2f4e7bb4c770ec6d70be`.
+- Android `MainActivity.kt` now renders a procedural Compose marble backdrop across app pages. Blue marble uses a deep cobalt/navy base and subtle pale seams; red marble uses near-black stone with brighter crimson seams. The blue theme now uses a dark Material color scheme for legible contrast. Other theme choices retain their own palette backgrounds.
+- This is an initial implementation pass, not final visual acceptance. No Android build, screenshot test, or physical-device review has yet been run for this branch. Confirm compilation and inspect on the owner's phone before calling the aesthetic task complete.
+- No backend, database, provider credentials, Kortana Termux/K3 service, PM2 process, or reserved port was changed.
+- Next action: run Android unit tests and debug APK assembly on this branch; fix any compile/UI issues, then inspect screenshots on a physical device. Continue with the P0 hosted backend smoke/E2E work and real orchestration gaps listed above.
