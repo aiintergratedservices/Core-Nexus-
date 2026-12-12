@@ -47,72 +47,93 @@ class RoomRuntime(context: Context) {
      * Optional direct-provider fallback for users who have not connected a personal gateway.
      * The OpenAI key remains in Android Keystore and is sent only to OpenAI over HTTPS.
      */
-    suspend fun runOpenAi(prompt: String): ProviderResult = runProvider(prompt, ProviderClient.PROVIDER_ID)
+    suspend fun runOpenAi(prompt: String): ProviderResult =
+        runProvider(prompt, ProviderClient.PROVIDER_ID)
+
+    suspend fun runProvider(prompt: String, providerId: String): ProviderResult =
+        runProviders(prompt, setOf(providerId)).single().result
 
     /**
-     * Explicit direct-provider fallback. Credentials remain in Android Keystore and are
-     * sent only to the selected provider over its configured HTTPS endpoint.
+     * Explicit direct-provider fallback. Selected providers execute concurrently.
+     * All credentials remain in Android Keystore and are sent only to their provider over HTTPS.
      */
-    suspend fun runProvider(prompt: String, providerId: String): ProviderResult {
+    suspend fun runProviders(
+        prompt: String,
+        providerIds: Set<String>
+    ): List<Orchestrator.AgentTurn> {
         val trimmed = prompt.trim()
         require(trimmed.isNotBlank()) { "Question must not be blank" }
-        val configured = ProviderRegistry.providers.firstOrNull {
-            it.provider.providerId == providerId
-        } ?: throw IllegalArgumentException("Unsupported direct provider: $providerId")
-        val key = SecretVault(appContext).get(configured.keyId)
-            ?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Save a ${configured.displayName} key in Home > Key Vault first, or use a connected personal gateway.")
+        require(providerIds.isNotEmpty()) { "Select at least one provider" }
+        require(providerIds.size <= 8) { "Select no more than eight providers" }
+
+        val configured = providerIds.map { providerId ->
+            ProviderRegistry.providers.firstOrNull { it.provider.providerId == providerId }
+                ?: throw IllegalArgumentException("Unsupported direct provider: $providerId")
+        }
+        val vault = SecretVault(appContext)
+        val invocations = configured.map { provider ->
+            val key = vault.get(provider.keyId)?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException(
+                    "Save a ${provider.displayName} key in Home > Key Vault first, or use a connected personal gateway."
+                )
+            Orchestrator.ProviderInvocation(
+                provider = provider.provider,
+                request = ProviderRequest(apiKey = key, prompt = trimmed),
+                agentId = "${provider.provider.providerId}-direct",
+                displayName = provider.displayName
+            )
+        }
 
         messages.appendMessage("You", trimmed)
         convergence.append(
             ConvergenceEvent(
                 id = UUID.randomUUID().toString(),
                 phase = ConvergencePhase.QUEUED,
-                detail = "Queued direct ${configured.displayName} fallback"
+                detail = "Queued ${invocations.size} direct provider(s) in parallel"
             )
         )
-        convergence.append(
-            ConvergenceEvent(
-                id = UUID.randomUUID().toString(),
-                phase = ConvergencePhase.RESPONDING,
-                agentId = "$providerId-direct",
-                agentName = configured.displayName,
-                detail = "${configured.displayName} responding"
+        invocations.forEach { invocation ->
+            convergence.append(
+                ConvergenceEvent(
+                    id = UUID.randomUUID().toString(),
+                    phase = ConvergencePhase.RESPONDING,
+                    agentId = invocation.agentId,
+                    agentName = invocation.displayName,
+                    detail = "${invocation.displayName} responding"
+                )
             )
-        )
-        val result = orchestrator().runSingle(
-            provider = configured.provider,
-            request = ProviderRequest(apiKey = key, prompt = trimmed),
-            agentId = "$providerId-direct",
-            displayName = configured.displayName
-        ).result
-        when (result) {
-            is ProviderResult.Success -> {
-                messages.appendMessage(configured.displayName, result.text)
-                convergence.append(
-                    ConvergenceEvent(
-                        id = UUID.randomUUID().toString(),
-                        phase = ConvergencePhase.COMPLETE,
-                        agentId = "$providerId-direct",
-                        agentName = configured.displayName,
-                        detail = "${configured.displayName} response received"
+        }
+
+        val turns = orchestrator().runMany(invocations)
+        turns.forEach { turn ->
+            when (val result = turn.result) {
+                is ProviderResult.Success -> {
+                    messages.appendMessage(turn.displayName, result.text)
+                    convergence.append(
+                        ConvergenceEvent(
+                            id = UUID.randomUUID().toString(),
+                            phase = ConvergencePhase.COMPLETE,
+                            agentId = turn.agentId,
+                            agentName = turn.displayName,
+                            detail = "${turn.displayName} response received"
+                        )
                     )
-                )
-            }
-            is ProviderResult.Error -> {
-                messages.appendMessage("${configured.displayName} error", result.message)
-                convergence.append(
-                    ConvergenceEvent(
-                        id = UUID.randomUUID().toString(),
-                        phase = ConvergencePhase.ERROR,
-                        agentId = "$providerId-direct",
-                        agentName = configured.displayName,
-                        detail = "${configured.displayName} request failed: ${result.code}"
+                }
+                is ProviderResult.Error -> {
+                    messages.appendMessage("${turn.displayName} error", result.message)
+                    convergence.append(
+                        ConvergenceEvent(
+                            id = UUID.randomUUID().toString(),
+                            phase = ConvergencePhase.ERROR,
+                            agentId = turn.agentId,
+                            agentName = turn.displayName,
+                            detail = "${turn.displayName} request failed: ${result.code}"
+                        )
                     )
-                )
+                }
             }
         }
-        return result
+        return turns
     }
 
     fun recordOwner(choice: String) {
