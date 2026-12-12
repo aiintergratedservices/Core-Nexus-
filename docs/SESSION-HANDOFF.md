@@ -25,6 +25,13 @@ Chat summaries are not the source of truth. Recheck GitHub main, open PRs, CI, V
 
 ## Latest session checkpoint — 2026-12-11
 
+Universal interoperability expansion (active work):
+- Added `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md` on branch `feat/universal-agent-interop-adapters` (commit `ffc1e8c762eb1ba0fe77270e3c281cb0764be716`). It specifies protocol-plural compatibility, canonical task/event envelopes, capability negotiation, limited mode, adapters, security invariants, conformance criteria, open SDKs, honest compatibility labels, and sustainable business guardrails. Architecture PR #40 is open: https://github.com/aiintergratedservices/Core-Nexus-/pull/40; not yet merged.
+- Opened Python SDK PR #39: https://github.com/aiintergratedservices/Core-Nexus-/pull/39. Branch `feat/python-personal-agent-sdk` adds a standard-library Python client, package metadata, docs, local mock tests, and extends gateway CI. PR is open. First CI run failed because the package was not installed before tests; workflow order was corrected. The follow-up run #117 has passed Node gateway tests and Python SDK tests/package installation; job cleanup and CodeQL were still running at last check. Do not call it merged or production-ready.
+- Python SDK currently targets the existing Core Nexus Gateway Contract v1 only. It does not yet implement A2A or MCP. It is not yet an A2A or MCP adapter. The next implementation milestone should be capability/adapter manifest + conformance harness, followed by generic webhook/OpenAPI and A2A/MCP protocol adapters.
+- User explicitly requests the broadest practical compatibility: agents should participate regardless of how they are built or which system they use. Honor this by supporting standards and transports, framework adapters, custom adapters, generic bridge paths, and a manual owner-relay path. Be honest that a closed assistant with no supported interface cannot be autonomously connected.
+
+
 Dedicated non-production backend provisioning:
 - Created a new Supabase project named `Core Nexus` in organization `CampLoJack`, region `us-east-2` (Ohio), project ref `alycfvfvxdswcvunpubm`. Supabase quoted project creation at **$0/month**. The existing `aiintergratedservices's Project` (`gkichigpdqhdcmltngfg`) was left untouched.
 - Applied all nine ordered Core Nexus migrations from `supabase/migrations/`: base schema, multi-owner RLS/invitations, attributed message policy, owner participant bootstrap, delegation revocation, message Realtime publication, gateway participant registration, gateway registration audit attribution, and owner-mediated agent task queue.
