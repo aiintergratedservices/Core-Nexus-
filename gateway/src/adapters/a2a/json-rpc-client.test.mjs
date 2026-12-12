@@ -69,7 +69,7 @@ test("uses JSON-RPC GetTask, CancelTask, and ListTasks methods", async () => {
     fetchImpl: async (_url, init) => {
       const request = JSON.parse(init.body);
       calls.push(request);
-      if (request.method === "ListTasks") return jsonResponse(rpcResponse(request.id, { tasks: [{ id: "task-1" }], nextPageToken: "next" }));
+      if (request.method === "ListTasks") return jsonResponse(rpcResponse(request.id, { tasks: [{ id: "task-1" }], nextPageToken: "next", pageSize: 5, totalSize: 1 }));
       return jsonResponse(rpcResponse(request.id, { id: "task-1", status: { state: "TASK_STATE_COMPLETED" } }));
     }
   });
