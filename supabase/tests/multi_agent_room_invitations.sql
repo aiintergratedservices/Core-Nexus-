@@ -90,7 +90,7 @@ BEGIN
     );
     RAISE EXCEPTION 'A revoked invitation was redeemed';
   EXCEPTION WHEN raise_exception THEN
-    IF SQLSTATE <> 'P0001' THEN RAISE; END IF;
+    IF SQLERRM <> 'Room invitation is invalid or expired' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: revoked invitation blocks new redemptions';
   END;
 END
