@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import com.corenexus.mobile.data.GatewayContribution
 import com.corenexus.mobile.data.ProviderResult
+import com.corenexus.mobile.data.ProviderClient
 import com.corenexus.mobile.data.ProviderRegistry
 import android.content.Context
 import android.os.Bundle
