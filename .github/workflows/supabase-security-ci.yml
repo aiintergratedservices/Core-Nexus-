@@ -38,7 +38,7 @@ jobs:
       PGUSER: postgres
       PGDATABASE: nexus_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Prepare Supabase auth shim
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
