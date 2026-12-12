@@ -547,7 +547,7 @@ class HostedApiClient(
         requireUuid(projectId)
         require(role in setOf("contributor", "observer"))
         val code = newUrlSecret()
-        val expiresAt = Instant.now().plus(7, ChronoUnit.DAYS).toString()
+        val expiresAt = Instant.now().plus(6, ChronoUnit.DAYS).plus(23, ChronoUnit.HOURS).toString()
         val raw = supabaseRpc(
             "create_core_nexus_room_invitation",
             JSONObject()
@@ -618,7 +618,7 @@ class HostedApiClient(
         if (!approve) return null
 
         val credential = "cnx_agent_" + newUrlSecret()
-        val expiresAt = Instant.now().plus(30, ChronoUnit.DAYS).toString()
+        val expiresAt = Instant.now().plus(29, ChronoUnit.DAYS).plus(23, ChronoUnit.HOURS).toString()
         val raw = supabaseRpc(
             "issue_core_nexus_agent_credential",
             JSONObject()
