@@ -191,7 +191,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 201, { participantId: result.data, registered: true });
       }
 
-      const roomInviteCreateMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-invitations$/i);
+      const roomInviteCreateMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-invitations$/i);
       if (roomInviteCreateMatch && uuid(roomInviteCreateMatch[1]) && method === "POST") {
         const role = String(body.role ?? "contributor");
         const expiresAt = body.expiresAt === undefined
@@ -238,7 +238,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 202, { requestId: result.data, status: "pending_owner_approval" });
       }
 
-      const roomJoinRequestsMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-join-requests$/i);
+      const roomJoinRequestsMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-join-requests$/i);
       if (roomJoinRequestsMatch && uuid(roomJoinRequestsMatch[1]) && method === "GET") {
         const result = await supabase.rpc("list_core_nexus_room_join_requests", {
           p_project_id: roomJoinRequestsMatch[1]
@@ -247,7 +247,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { requests: result.data ?? [] });
       }
 
-      const roomJoinReviewMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-join-requests\\/([0-9a-f-]+)\\/(approve|reject)$/i);
+      const roomJoinReviewMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-join-requests\/([0-9a-f-]+)\/(approve|reject)$/i);
       if (roomJoinReviewMatch && uuid(roomJoinReviewMatch[1]) && uuid(roomJoinReviewMatch[2]) && method === "POST") {
         const approve = roomJoinReviewMatch[3].toLowerCase() === "approve";
         const result = await supabase.rpc("review_core_nexus_room_join_request", {
@@ -263,7 +263,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         });
       }
 
-      const roomInviteRevokeMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-invitations\\/([0-9a-f-]+)\\/revoke$/i);
+      const roomInviteRevokeMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-invitations\/([0-9a-f-]+)\/revoke$/i);
       if (roomInviteRevokeMatch && uuid(roomInviteRevokeMatch[1]) && uuid(roomInviteRevokeMatch[2]) && method === "POST") {
         const result = await supabase.rpc("revoke_core_nexus_room_invitation", {
           p_project_id: roomInviteRevokeMatch[1],
