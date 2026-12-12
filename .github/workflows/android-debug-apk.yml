@@ -2,7 +2,7 @@ name: Core Nexus 6.0 Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "release/6.0.0-alpha", "feat/**" ]
+    branches: [ "main", "release/6.0.0-alpha" ]
     paths:
       - "app/**"
       - "*.gradle.kts"
@@ -45,7 +45,7 @@ jobs:
           # These are public client configuration values, not server secrets.
           SUPABASE_URL: "https://alycfvfvxdswcvunpubm.supabase.co"
           SUPABASE_PUBLISHABLE_KEY: "sb_publishable_DU9IDlKb0pNjjUOlsvRZkg_LIR1_X6i"
-          NEXUS_API_BASE_URL: "https://core-nexus-git-feat-agent-collaboration-first-camplojack.vercel.app"
+          NEXUS_API_BASE_URL: "https://core-nexus-camplojack.vercel.app"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
