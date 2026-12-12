@@ -3,7 +3,7 @@
 **Last reconciled:** 2026-12-12 UTC  
 **Repository:** https://github.com/aiintergratedservices/Core-Nexus-  
 **Default branch:** `main`  
-**Main HEAD at checkpoint:** `45c9bc0c3aa5852c983e6e3847e54df55cabf80b`  
+**Main HEAD at checkpoint:** `6e6a652c9ff4f6cf3c722ecbc2af51ff1f4fdfab`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
 **Android version:** `6.0.0-alpha.5`  
@@ -23,12 +23,12 @@ Every new assistant/developer MUST read, in order:
 
 Chat summaries are not the source of truth. Recheck GitHub main, open PRs, CI, Vercel, and Supabase before acting.
 
-## Latest session checkpoint — 2026-12-11
+## Latest session checkpoint — 2026-12-12
 
 Universal interoperability expansion (active work):
-- Added `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md` on branch `feat/universal-agent-interop-adapters` (commit `ffc1e8c762eb1ba0fe77270e3c281cb0764be716`). It specifies protocol-plural compatibility, canonical task/event envelopes, capability negotiation, limited mode, adapters, security invariants, conformance criteria, open SDKs, honest compatibility labels, and sustainable business guardrails. Architecture PR #40 is open: https://github.com/aiintergratedservices/Core-Nexus-/pull/40; not yet merged.
-- Opened Python SDK PR #39: https://github.com/aiintergratedservices/Core-Nexus-/pull/39. Branch `feat/python-personal-agent-sdk` adds a standard-library Python client, package metadata, docs, local mock tests, and extends gateway CI. PR is open. First CI run failed because the package was not installed before tests; workflow order was corrected. The follow-up run #117 has passed Node gateway tests and Python SDK tests/package installation; job cleanup and CodeQL were still running at last check. Do not call it merged or production-ready.
-- Python SDK currently targets the existing Core Nexus Gateway Contract v1 only. It does not yet implement A2A or MCP. It is not yet an A2A or MCP adapter. The next implementation milestone should be capability/adapter manifest + conformance harness, followed by generic webhook/OpenAPI and A2A/MCP protocol adapters.
+- Added `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md` on branch `feat/universal-agent-interop-adapters` (commit `ffc1e8c762eb1ba0fe77270e3c281cb0764be716`). It specifies protocol-plural compatibility, canonical task/event envelopes, capability negotiation, limited mode, adapters, security invariants, conformance criteria, open SDKs, honest compatibility labels, and sustainable business guardrails. Architecture PR #40 merged to main as `6e6a652c9ff4f6cf3c722ecbc2af51ff1f4fdfab`. README, roadmap, operating mode, and handoff now link to the protocol-plural architecture.
+- Opened Python SDK PR #39: https://github.com/aiintergratedservices/Core-Nexus-/pull/39. Branch `feat/python-personal-agent-sdk` adds a standard-library Python client, package metadata, docs, local mock tests, and extends gateway CI. PR is open. First CI run failed because the package was not installed before tests; workflow order was corrected. The follow-up gateway CI run #117 (`48914659351`) passed Node gateway conformance/security tests, Python SDK tests, and Python package installation. CodeQL run #57 (`48914659355`) was still in progress at the latest check. Vercel status remains a separate deployment-rate-limit failure; do not conflate it with code tests. Do not call it merged or production-ready.
+- Python SDK currently targets the existing Core Nexus Gateway Contract v1 only; it is not yet an A2A or MCP adapter. The next implementation milestone is a machine-readable adapter manifest and language-neutral conformance fixtures, followed by generic OpenAPI/webhook bridge and A2A/MCP protocol adapters.
 - User explicitly requests the broadest practical compatibility: agents should participate regardless of how they are built or which system they use. Honor this by supporting standards and transports, framework adapters, custom adapters, generic bridge paths, and a manual owner-relay path. Be honest that a closed assistant with no supported interface cannot be autonomously connected.
 
 
@@ -41,8 +41,6 @@ Dedicated non-production backend provisioning:
 - Supabase database linter completed security/performance/health checks. It reported four RLS auth-initplan performance warnings and eleven authenticated-executable SECURITY DEFINER function warnings. These functions are intentionally callable by authenticated owners and contain explicit owner/project/delegation checks; nevertheless, review the warnings and test authorization before production. No warning was silently suppressed.
 - No user accounts, rooms, invitations, or real data were seeded. Two-owner Auth/RLS/Realtime/task lifecycle E2E tests remain pending.
 - This was a dedicated new project; no changes were made to the prior Supabase project, no production environment was configured, and no Kortana Termux/K3/PM2 service was touched.
-
-Created and merged the cross-assistant continuity system via PR #37:
 
 Created and merged the cross-assistant continuity system via PR #37:
 - `AGENTS.md`: mandatory instructions for every AI/human contributor.
