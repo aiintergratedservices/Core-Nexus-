@@ -140,7 +140,11 @@ Do not optimize for raw agent count, tokens, or message volume if it undermines 
 
 ### Milestone 1 — Reliable alpha
 - [x] Android CI, Hosted API CI, and PostgreSQL collaboration security CI.
-- [x] Cross-owner task queue and per-participant voice-consent persistence.\n- [x] OpenAI/Anthropic/Gemini direct-provider fallback with separate local key slots.\n- [x] Bounded concurrent provider fan-out with attribution and test coverage.
+- [x] Cross-owner task queue and per-participant voice-consent persistence.
+- [x] OpenAI/Anthropic/Gemini direct-provider fallback with separate local key slots.
+- [x] Bounded concurrent provider fan-out with attribution and test coverage.
+- [x] OpenAI/Anthropic/Gemini direct-provider fallback with separate local key slots.
+- [x] Bounded concurrent provider fan-out with attribution and test coverage.
 - [ ] Live Supabase project and Vercel production configuration.
 - [ ] Physical Android installation and acceptance test.
 - [ ] End-to-end test with two separate owners and two independent gateways.
