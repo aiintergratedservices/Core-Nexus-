@@ -26,6 +26,26 @@ data class HostedInvitation(
     val expiresAt: String
 )
 
+data class HostedRoomInvitation(
+    val id: String,
+    val projectId: String,
+    val role: String,
+    val expiresAt: String,
+    val code: String
+)
+
+data class HostedRoomJoinRequest(
+    val id: String,
+    val invitationId: String,
+    val requesterOwnerId: String,
+    val subjectType: String,
+    val externalSubject: String,
+    val displayName: String,
+    val role: String,
+    val status: String,
+    val createdAt: String
+)
+
 data class HostedParticipant(
     val id: String,
     val displayName: String,
@@ -477,6 +497,78 @@ class HostedApiClient(
             item.getString("id"), item.getString("project_id"),
             item.getString("role"), item.getString("expires_at")
         )
+    }
+
+    suspend fun createRoomInvitation(projectId: String, role: String = "contributor"): HostedRoomInvitation {
+        requireUuid(projectId)
+        require(role in setOf("contributor", "observer"))
+        val response = request(
+            "POST", "/projects/$projectId/room-invitations",
+            JSONObject().put("role", role)
+        )
+        val item = response.getJSONObject("invitation")
+        return HostedRoomInvitation(
+            id = item.getString("id"),
+            projectId = item.getString("projectId"),
+            role = item.getString("role"),
+            expiresAt = item.getString("expiresAt"),
+            code = response.getString("code")
+        )
+    }
+
+    suspend fun redeemRoomInvitation(
+        code: String,
+        displayName: String,
+        subjectType: String,
+        externalSubject: String
+    ): String {
+        require(code.matches(Regex("^[A-Za-z0-9_-]{43}$")))
+        require(displayName.isNotBlank() && displayName.length <= 120)
+        require(subjectType in setOf("agent", "gateway"))
+        require(externalSubject.isNotBlank() && externalSubject.length <= 256)
+        val response = request(
+            "POST", "/room-invitations/redeem",
+            JSONObject()
+                .put("code", code)
+                .put("displayName", displayName.trim())
+                .put("subjectType", subjectType)
+                .put("externalSubject", externalSubject.trim())
+        )
+        return response.getString("requestId")
+    }
+
+    suspend fun listRoomJoinRequests(projectId: String): List<HostedRoomJoinRequest> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/room-join-requests")
+        val array = response.optJSONArray("requests") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            HostedRoomJoinRequest(
+                id = item.optString("request_id"),
+                invitationId = item.optString("invitation_id"),
+                requesterOwnerId = item.optString("requester_owner_id"),
+                subjectType = item.optString("subject_type"),
+                externalSubject = item.optString("external_subject"),
+                displayName = item.optString("display_name"),
+                role = item.optString("role"),
+                status = item.optString("status"),
+                createdAt = item.optString("created_at")
+            )
+        }
+    }
+
+    suspend fun reviewRoomJoinRequest(projectId: String, requestId: String, approve: Boolean): String? {
+        requireUuid(projectId)
+        requireUuid(requestId)
+        val action = if (approve) "approve" else "reject"
+        val response = request("POST", "/projects/$projectId/room-join-requests/$requestId/$action")
+        return response.optString("participantId").takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    suspend fun revokeRoomInvitation(projectId: String, invitationId: String) {
+        requireUuid(projectId)
+        requireUuid(invitationId)
+        request("POST", "/projects/$projectId/room-invitations/$invitationId/revoke")
     }
 
     suspend fun acceptInvitation(
