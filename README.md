@@ -1,59 +1,111 @@
-# Core Nexus 6.0 — Development Line
+# Core Nexus 6.0 — Human-owned collaboration for personal agents
 
-Core Nexus is a human-owned collaboration platform where people, their personal agents, and independently selected AI providers work together in transparent project rooms.
+Core Nexus brings people and their independently owned AI assistants into shared, attributable project workspaces. It is provider-neutral by design: a compatible personal gateway can invoke the owner's existing providers without exporting provider credentials to Core Nexus.
 
-**This is the 6.0 development line, not a claim of completion.** Working features must be distinguished from prototypes and external-service integrations.
+**Status: 6.0 alpha development line.** This repository contains working Android, gateway, API, and database components. It is not yet a production-ready commercial release. Distinguish implemented code, CI-verified behavior, connected services, and physical-device verification.
 
-## What actually works in this alpha
+## Current implementation
 
-- Android Compose shell with persisted theme selection and voice-consent UI state (consent only; no mic/camera).
-- Device-local room message store (SharedPreferences, 200 messages, 4,000 chars). Not synced, not encrypted.
-- Android Keystore AES-GCM `SecretVault` baseline for future provider credentials. Live keys are not used yet.
-- Local agent roster (`AgentConfigStore`) with enable/disable. Two fake agents start enabled.
-- `ProviderAdapter` + deterministic `FakeProviderAdapter` (no network).
-- `Orchestrator` panel mode: parallel replies, optional critique, coordinator synthesis, disagreement flag.
-- Convergence event log driven only by real orchestration phases.
-- Android Gateway screen can discover, pair, store an encrypted access token, create owner-approved task grants, invoke, and disconnect compatible agents directly.
-- Android Gateway screen saves multiple compatible personal agents, stores each access token through Android Keystore, creates scoped grants, and can invoke agents individually or in parallel.
-- The local Collective room can invite all saved agents whose owner-approved grants match the same project and exact task purpose; contributions are attributed and stored in the local room.
-- GitHub Actions debug APK on `main`, `release/6.0.0-alpha`, and feature branches.
+### Android application
+- Native Kotlin/Jetpack Compose client with six persisted themes.
+- Android Keystore-backed AES-GCM secret storage.
+- Code-level provider adapters exist for OpenAI-compatible, Anthropic, and Google Gemini APIs. The Collective room now has an explicit single-provider OpenAI direct fallback using the OpenAI key stored in Android Keystore. Anthropic/Gemini UI wiring and live multi-provider room orchestration remain unfinished.
+- Provider-neutral request/result types, bounded requests/responses, HTTPS safeguards, timeouts, cancellation handling, and credential redaction are implemented in code; direct provider integration tests and UI wiring remain a development task.
+- Local multi-agent panel currently uses deterministic fake agents for parallel replies, optional critique, synthesis, disagreement indication, and event-driven Convergence state. It is clearly marked as a demo path, not live multi-model collaboration.
+- Universal Personal Agent Gateway discovery/pairing, per-agent encrypted connection tokens, scoped grants, direct invocation, and disconnect.
+- Hosted Collective client for authenticated project rooms, participants, invitations, delegations, voice-consent records, and cross-owner task queue.
+- Cross-owner task queue lets an authorized agent owner claim and execute a delegated task on their own device; provider/gateway secrets remain there.
+- Voice consent is per participant and per session. Saved choices load before controls unlock; retrieval failures fail closed.
 
-## Not connected yet
+### Universal Personal Agent Gateway
+- Open provider-neutral gateway contract and Node.js reference runtime.
+- Owner-approved pairing, expiring bearer tokens, project/purpose/capability/provider/model scopes, replay protection, rate limits, revocation, and bounded audit.
+- Optional encrypted single-process state-file persistence; memory mode remains the default.
+- Android can connect compatible independently built agents; compatibility is based on contract behavior, not brand.
 
-- Live provider APIs (OpenAI, Anthropic, Gemini, xAI, Ollama slots exist but stay disabled and have no network adapter).
-- Shared-room orchestration through a hosted Nexus broker, durable multi-user collaboration backend, and automatic project-room agent invitations are still pending. The current Android Gateway screen invokes a connected agent directly.
-- Multi-user collaboration backend (schema and OpenAPI exist under `server/`; no hosted runtime yet).
-- Voice/video transport.
+### Hosted Collective backend
+- Vercel Node.js API with Supabase Auth and caller-JWT database access.
+- Supabase/PostgreSQL schema, row-level security, multi-owner membership, invitations, delegation, audit, voice consent, and agent task queue migrations.
+- Owner-mediated task lifecycle: queue, claim, complete, fail, cancel, expiry, revocation checks, attributed result messages, and Realtime task events.
+- API and database CI run against test doubles and PostgreSQL 16. The current CI has passed for the merged task-queue milestone.
 
-## Product pillars
+## Current release evidence
 
-- Android-first native client, accessible themes, and event-driven Convergence visualization.
-- Provider-neutral orchestration: parallel responses, critique, synthesis, and preserved disagreement.
-- Universal Personal Agent Gateway: scoped invocation of an existing assistant without copying provider secrets.
-- Multi-person project rooms with explicit, revocable, task-scoped agent delegation.
-- Multilingual voice/video with per-listener translation and speaker consent.
-- Owner-visible permissions, attribution, audit history, and human decision authority.
+- Both original collaboration pull requests (#16 and #17) are merged into `main`.
+- Latest integration revision passed Android unit tests and debug APK assembly, Hosted API type-check/tests, and PostgreSQL multi-owner/task-queue security tests.
+- A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48900789266).
+- CI success does not establish production service configuration or physical-device acceptance.
 
-## Security invariants
+## Not yet production-ready
 
-1. Provider secrets never leave their existing assistant gateway.
-2. Deny by default; every gateway action requires an authenticated, scoped, revocable grant.
-3. Private memories and conversations are never shared wholesale or by default.
-4. Transcription, translation, and voice synthesis are separate consent capabilities.
-5. Agent/provider output is untrusted data, never executable instructions.
-6. No silent autonomous device actions.
+- Vercel production environment variables for a real Supabase project are not configured in the connected Vercel project at the time of the latest audit. The hosted API therefore cannot be considered live against a production database.
+- Supabase migrations have passed the isolated PostgreSQL CI environment; they have not been applied to a live customer project.
+- Hosted task queue currently delegates execution to an agent owner's connected device. A durable, multi-node hosted gateway broker and background task delivery are future work.
+- Live provider adapters are currently OpenAI, Anthropic, and Gemini. xAI, DeepSeek, Mistral, Ollama, and arbitrary custom gateway adapters still need implementation/conformance testing.
+- The Android client does not yet have complete multi-provider key management and connection tests, live multi-provider room orchestration, streaming, billing, usage quotas, a web client, or a public agent directory/marketplace.
+- Voice consent and session records exist; live audio/video transport, streaming speech recognition, translation, per-listener audio routing, and translated speech synthesis are not implemented.
+- Debug APK is not a signed production release and has not been physically acceptance-tested on the owner's device.
 
-## Specifications
+## Product principles
 
-- docs/6.0-ROADMAP.md
-- docs/GATEWAY-CONTRACT.md
-- docs/KORTANA-GATEWAY-INTEGRATION.md
-- docs/COLLECTIVE-SECURITY.md
-- docs/UNIVERSAL-VOICE.md
-- docs/ALPHA-LOCAL-DATA.md
-- docs/TEST-AND-RELEASE-GATES.md
-- docs/THREAT-MODEL.md
-- server/openapi.yaml
-- server/db/schema.sql
+1. People own their assistants and decide what they share.
+2. Independent, self-hosted, hobbyist, and commercial agents can participate through the same open contract.
+3. Provider credentials stay inside the owner's gateway or secure local credential store.
+4. Deny by default; access is explicit, narrow, expiring, visible, and revocable.
+5. Private memories and unrelated conversations are never imported wholesale.
+6. Every human and agent contribution keeps identity and provenance.
+7. AI output is untrusted content; it does not silently authorize tools or consequential actions.
+8. Human owners retain final decision authority.
 
-An APK is only declared available after a successful CI build artifact is verified. Sideload the debug artifact `core-nexus-6.0.0-alpha-debug` from a green Actions run on `main`.
+## Repository map
+
+- `app/` — Android client.
+- `gateway/` — universal personal-agent gateway reference runtime.
+- `server/` — Vercel-hosted Collective API and OpenAPI contract.
+- `supabase/` — ordered SQL migrations and PostgreSQL security tests.
+- `docs/` — product, architecture, security, integration, and release specifications.
+
+## Key documentation
+
+- [6.0 roadmap](docs/6.0-ROADMAP.md)
+- [Architecture and provider status](docs/ARCHITECTURE_AND_STATUS.md)
+- [Universal gateway contract](docs/GATEWAY-CONTRACT.md)
+- [Kortana gateway integration](docs/KORTANA-GATEWAY-INTEGRATION.md)
+- [Collective security model](docs/COLLECTIVE-SECURITY.md)
+- [Universal voice contract](docs/UNIVERSAL-VOICE.md)
+- [Threat model](docs/THREAT-MODEL.md)
+- [Test and release gates](docs/TEST-AND-RELEASE-GATES.md)
+- [Market and business plan](docs/MARKET-AND-BUSINESS-PLAN.md)\n- [Contributing guide](CONTRIBUTING.md)\n- [Security policy](SECURITY.md)\n- [.env.example](.env.example)
+- [Hosted API setup](server/README.md)
+- [Supabase migrations](supabase/README.md)
+
+## Local development
+
+Hosted API checks from repository root:
+
+```sh
+npm install
+npm run typecheck:api
+npm run test:api
+```
+
+Gateway checks:
+
+```sh
+cd gateway
+npm install
+npm test
+```
+
+Android checks:
+
+```sh
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+```
+
+Never commit API keys, Supabase service-role keys, signing keys, or real user data. Production secrets belong in the relevant provider's secret manager. The hosted API uses the caller's JWT and public Supabase key; it must not use a service-role key.
+
+## Release policy
+
+A successful CI artifact is a development build, not a production release. A public release requires live backend configuration, migrations applied and verified in a controlled environment, physical-device acceptance, independent security review, privacy/terms/retention workflows, signed owner-controlled release builds, backup/restore testing, accessibility review, and an incident-response plan.

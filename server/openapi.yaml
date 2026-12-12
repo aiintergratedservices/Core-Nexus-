@@ -305,6 +305,18 @@ paths:
                 projectId: {type: string, format: uuid}
       responses:
         '201': {description: Voice session created; media transport is not implied}
+  /voice/sessions/{sessionId}/consents/me:
+    parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      description: Retrieve only the authenticated participant's saved consent for this session. If no record exists, return all capabilities disabled; this endpoint never returns another participant's consent.
+      responses:
+        '200': {description: Current participant's consent, defaulting to all false when no record exists}
+        '401': {description: Authentication required}
+        '403': {description: Session or participant scope denied}
   /voice/sessions/{sessionId}/consents:
     parameters:
       - in: path

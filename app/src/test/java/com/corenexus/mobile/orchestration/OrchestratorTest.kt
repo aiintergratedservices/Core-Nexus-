@@ -1,5 +1,8 @@
 package com.corenexus.mobile.orchestration
 
+import com.corenexus.mobile.data.AiProvider
+import com.corenexus.mobile.data.ProviderRequest
+import com.corenexus.mobile.data.ProviderResult
 import com.corenexus.mobile.model.AgentConfig
 import com.corenexus.mobile.model.ConvergencePhase
 import com.corenexus.mobile.model.NexusMode
@@ -57,4 +60,36 @@ class OrchestratorTest {
     fun disabledOnlyRosterIsRejected() = runTest {
         PanelOrchestrator(ProviderRegistry(mapOf("fake" to FakeProviderAdapter(0)))).runPanel("hello", listOf(off))
     }
+
+    @Test
+    fun liveSingleProviderTurnPreservesAttributionAndResult() = runTest {
+        val provider = object : AiProvider {
+            override val providerId = "test-provider"
+            override val modelId = "test-model"
+            override suspend fun complete(request: ProviderRequest): ProviderResult {
+                assertEquals("hello provider", request.prompt)
+                return ProviderResult.Success(
+                    providerId = providerId,
+                    modelId = modelId,
+                    elapsedMs = 12,
+                    text = "live adapter result"
+                )
+            }
+        }
+
+        val turn = Orchestrator().runSingle(
+            provider = provider,
+            request = ProviderRequest("test-key", "hello provider"),
+            agentId = "agent-123",
+            displayName = "Personal Assistant"
+        )
+
+        assertEquals("agent-123", turn.agentId)
+        assertEquals("Personal Assistant", turn.displayName)
+        assertEquals("test-provider", turn.providerId)
+        assertEquals("test-model", turn.modelId)
+        assertTrue(turn.result is ProviderResult.Success)
+        assertEquals("live adapter result", (turn.result as ProviderResult.Success).text)
+    }
+
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import com.corenexus.mobile.data.GatewayContribution
+import com.corenexus.mobile.data.ProviderResult
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +49,7 @@ import com.corenexus.mobile.model.NexusTheme
 import com.corenexus.mobile.ui.HostedCollaborationScreen
 import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.RoomRuntime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val Ice = Color(0xFFEAF4FF)
@@ -353,6 +355,47 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             enabled = activeGatewayScope != null && matchingGatewayCount > 0 && prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (running) "Personal agents responding..." else "Invite authorized personal agents") }
+
+        OutlinedButton(
+            onClick = {
+                val asked = prompt.trim()
+                running = true
+                error = null
+                status = null
+                scope.launch {
+                    try {
+                        when (val result = runtime.runOpenAi(asked)) {
+                            is ProviderResult.Success -> {
+                                status = "OpenAI direct fallback completed in ${result.elapsedMs} ms."
+                                prompt = ""
+                            }
+                            is ProviderResult.Error -> {
+                                status = "OpenAI request failed (${result.code}); details were recorded in the room."
+                            }
+                        }
+                        messages.clear()
+                        messages.addAll(runtime.messages.loadMessages())
+                        events.clear()
+                        events.addAll(runtime.events().map { "${it.phase.name}: ${it.detail}" })
+                        phase = runtime.convergence.currentPhase()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (err: Exception) {
+                        error = err.message ?: "OpenAI request failed"
+                        phase = ConvergencePhase.ERROR
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = prompt.isNotBlank() && !running,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (running) "OpenAI responding..." else "Ask OpenAI directly (optional fallback)") }
+        Text(
+            "This fallback uses the OpenAI key saved in Home. Prefer your connected personal gateway when available; gateway credentials stay with their owner.",
+            style = MaterialTheme.typography.bodySmall
+        )
+
 
         Text("Owner decision", fontWeight = FontWeight.Bold)
         Text(
@@ -927,5 +970,5 @@ private fun SettingsScreen(theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onO
     OutlinedButton(onClick = { onOpen(Page.VOICE) }, modifier = Modifier.fillMaxWidth()) { Text("Voice and translation settings") }
     Panel("Privacy first", "Project-scoped permissions, revocation, attribution, and audit history are core requirements.")
     KeyVaultPanel()
-    Panel("Release status", "6.0.0-alpha.3, versionCode 64. Local multi-agent collaboration, visual agent beams, identity design, and hosted sign-in/project/invitation flows are included. Hosted realtime sync, voice/video transport, and live provider APIs remain follow-on work.")
+    Panel("Release status", "6.0.0-alpha.5 development line. Local multi-agent panel is simulated; compatible personal gateways can be invoked with owner-approved grants; hosted collaboration and cross-device tasks are implemented. An optional direct OpenAI fallback is available. Full live multi-provider orchestration, production backend configuration, and voice/video transport remain follow-on work.")
 }
