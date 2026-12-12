@@ -124,7 +124,9 @@ export class A2AHttpJsonClient {
     this.agentCard = validateAgentCard(agentCard);
     const selected = selectedInterface ?? chooseHttpJsonInterface(agentCard, { allowLoopbackHttp });
     if (selected.protocolBinding !== "HTTP+JSON" || selected.protocolVersion !== A2A_VERSION) throw new Error("Only A2A 1.0 HTTP+JSON interfaces are supported by this client");
-    this.interface = { ...selected, url: safeRemoteUrl(selected.url, { allowLoopbackHttp }).toString() };
+    const selectedUrl = safeRemoteUrl(selected.url, { allowLoopbackHttp });
+    if (selectedUrl.search) throw new Error("A2A interface URLs must not embed query parameters or credentials");
+    this.interface = { ...selected, url: selectedUrl.toString() };
     this.baseUrl = safeRemoteUrl(this.interface.url, { allowLoopbackHttp });
     this.authorization = validateAuthorization(authorization);
     this.fetchImpl = fetchImpl;
