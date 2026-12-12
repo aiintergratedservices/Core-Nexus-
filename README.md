@@ -74,6 +74,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 - [6.0 roadmap](docs/6.0-ROADMAP.md)
 - [Current session handoff](docs/SESSION-HANDOFF.md)
+- [6.0.0-alpha.5 release notes](docs/RELEASE-NOTES-6.0.0-alpha.5.md)
 - [Architecture and provider status](docs/ARCHITECTURE_AND_STATUS.md)
 - [Universal gateway contract](docs/GATEWAY-CONTRACT.md)
 - [Kortana gateway integration](docs/KORTANA-GATEWAY-INTEGRATION.md)
