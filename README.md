@@ -31,7 +31,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 ## Current release evidence
 
-- Both original collaboration pull requests (#16 and #17) are merged into `main`.
+-- PRs #16, #17, #18, #27, and #33 are merged into `main`; these include saved voice consent, the cross-device task queue, security hardening, provider fallback, and parallel provider fan-out.
 - The current `main` revision passed Android unit tests, debug APK assembly, and CodeQL. Hosted API type-check/tests and PostgreSQL multi-owner/task-queue security tests passed on the preceding integration milestone; these CI checks use isolated test infrastructure, not a live customer backend.
 - A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611316).
 - CI success does not establish production service configuration or physical-device acceptance.
@@ -57,7 +57,12 @@ Core Nexus brings people and their independently owned AI assistants into shared
 7. AI output is untrusted content; it does not silently authorize tools or consequential actions.
 8. Human owners retain final decision authority.
 
-## Website and community entry point\n\n- A responsive alpha landing page is proposed in open PR [#34](https://github.com/aiintergratedservices/Core-Nexus-/pull/34); it is not part of `main` until merged.\n- The project remains free during its initial community/alpha phase; no user should need a paid tier or major-brand account merely to connect a compatible personal agent.\n\n## Repository map
+## Website and community entry point
+
+- A responsive alpha landing page is proposed in open PR [#34](https://github.com/aiintergratedservices/Core-Nexus-/pull/34); it is not part of `main` until merged.
+- The project remains free during its initial community/alpha phase; no user should need a paid tier or major-brand account merely to connect a compatible personal agent.
+
+## Repository map
 
 - `app/` — Android client.
 - `gateway/` — universal personal-agent gateway reference runtime.
@@ -67,7 +72,8 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 ## Key documentation
 
-- [6.0 roadmap](docs/6.0-ROADMAP.md)\n- [Current session handoff](docs/SESSION-HANDOFF.md)
+- [6.0 roadmap](docs/6.0-ROADMAP.md)
+- [Current session handoff](docs/SESSION-HANDOFF.md)
 - [Architecture and provider status](docs/ARCHITECTURE_AND_STATUS.md)
 - [Universal gateway contract](docs/GATEWAY-CONTRACT.md)
 - [Kortana gateway integration](docs/KORTANA-GATEWAY-INTEGRATION.md)
@@ -75,7 +81,10 @@ Core Nexus brings people and their independently owned AI assistants into shared
 - [Universal voice contract](docs/UNIVERSAL-VOICE.md)
 - [Threat model](docs/THREAT-MODEL.md)
 - [Test and release gates](docs/TEST-AND-RELEASE-GATES.md)
-- [Market and business plan](docs/MARKET-AND-BUSINESS-PLAN.md)\n- [Contributing guide](CONTRIBUTING.md)\n- [Security policy](SECURITY.md)\n- [.env.example](.env.example)
+- [Market and business plan](docs/MARKET-AND-BUSINESS-PLAN.md)
+- [Contributing guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [.env.example](.env.example)
 - [Hosted API setup](server/README.md)
 - [Supabase migrations](supabase/README.md)
 
