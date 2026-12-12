@@ -106,7 +106,7 @@ export function validateA2AAuthorization(authorization) {
 }
 
 export function getA2AAgentCardUrl(origin) {
-  const url = safeRemoteUrl(origin);
+  const url = assertSafeA2AUrl(origin);
   return new URL(CARD_PATH, url.origin).toString();
 }
 
@@ -127,10 +127,10 @@ export class A2AHttpJsonClient {
     this.agentCard = validateA2AAgentCard(agentCard);
     const selected = selectedInterface ?? chooseHttpJsonInterface(agentCard, { allowLoopbackHttp });
     if (selected.protocolBinding !== "HTTP+JSON" || selected.protocolVersion !== A2A_VERSION) throw new Error("Only A2A 1.0 HTTP+JSON interfaces are supported by this client");
-    const selectedUrl = safeRemoteUrl(selected.url, { allowLoopbackHttp });
+    const selectedUrl = assertSafeA2AUrl(selected.url, { allowLoopbackHttp });
     if (selectedUrl.search) throw new Error("A2A interface URLs must not embed query parameters or credentials");
     this.interface = { ...selected, url: selectedUrl.toString() };
-    this.baseUrl = safeRemoteUrl(this.interface.url, { allowLoopbackHttp });
+    this.baseUrl = assertSafeA2AUrl(this.interface.url, { allowLoopbackHttp });
     this.authorization = validateA2AAuthorization(authorization);
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
@@ -144,7 +144,7 @@ export class A2AHttpJsonClient {
   }
 
   static async discover(cardUrl, options = {}) {
-    const url = safeRemoteUrl(cardUrl, { allowLoopbackHttp: options.allowLoopbackHttp });
+    const url = assertSafeA2AUrl(cardUrl, { allowLoopbackHttp: options.allowLoopbackHttp });
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
     const timeoutMs = options.timeoutMs ?? 15_000;
     const maxCardBytes = options.maxCardBytes ?? MAX_CARD_BYTES;
@@ -163,7 +163,7 @@ export class A2AHttpJsonClient {
       if (!response.ok) throw Object.assign(new Error(`A2A Agent Card request failed with HTTP ${response.status}`), { code: "A2A_DISCOVERY_FAILED", status: response.status });
       const contentType = response.headers?.get?.("content-type") ?? "";
       if (!/application\/(a2a\+)?json/i.test(contentType)) throw new Error("A2A Agent Card response must use a JSON content type");
-      const card = validateAgentCard(await readBoundedA2AJson(response, maxCardBytes));
+      const card = validateA2AAgentCard(await readBoundedA2AJson(response, maxCardBytes));
       if (Array.isArray(card.signatures) && card.signatures.length > 0) {
         if (typeof options.verifyAgentCard !== "function") {
           throw Object.assign(new Error("Signed A2A Agent Card requires an explicit signature verifier"), { code: "A2A_CARD_SIGNATURE_UNVERIFIED" });
@@ -184,7 +184,7 @@ export class A2AHttpJsonClient {
   async #request(path, { method = "GET", body, signal } = {}) {
     const base = new URL(this.baseUrl.toString().endsWith("/") ? this.baseUrl.toString() : this.baseUrl.toString() + "/");
     const url = new URL("./" + path.replace(/^\/+/, ""), base);
-    safeRemoteUrl(url.toString(), { allowLoopbackHttp: this.baseUrl.protocol === "http:" });
+    assertSafeA2AUrl(url.toString(), { allowLoopbackHttp: this.baseUrl.protocol === "http:" });
     const controller = new AbortController();
     const abort = () => controller.abort(signal?.reason);
     if (signal?.aborted) abort();
@@ -207,7 +207,7 @@ export class A2AHttpJsonClient {
       if (!response.ok) throw Object.assign(new Error(`A2A request failed with HTTP ${response.status}`), { code: "A2A_HTTP_ERROR", status: response.status });
       const contentType = response.headers?.get?.("content-type") ?? "";
       if (!/application\/(a2a\+)?json/i.test(contentType)) throw new Error("A2A response must use a JSON content type");
-      return await readBoundedJson(response, this.maxResponseBytes);
+      return await readBoundedA2AJson(response, this.maxResponseBytes);
     } catch (error) {
       if (controller.signal.aborted) throw Object.assign(new Error("A2A request was cancelled or timed out"), { code: "A2A_REQUEST_ABORTED" });
       if (error?.code) throw error;
