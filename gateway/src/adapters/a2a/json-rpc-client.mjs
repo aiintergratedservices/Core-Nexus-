@@ -158,7 +158,7 @@ export class A2AJsonRpcClient {
           rpcCode: Number.isInteger(rpcError?.code) ? rpcError.code : undefined
         });
       }
-      if (!Object.hasOwn(payload, "result") || !payload.result || typeof payload.result !== "object") {
+      if (!Object.hasOwn(payload, "result") || !payload.result || typeof payload.result !== "object" || Array.isArray(payload.result)) {
         throw Object.assign(new Error("A2A JSON-RPC response has no result object"), { code: "A2A_INVALID_JSONRPC_RESPONSE" });
       }
       return payload.result;
