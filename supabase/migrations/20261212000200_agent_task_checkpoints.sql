@@ -51,6 +51,17 @@ BEGIN
      OR jsonb_typeof(p_checkpoint->'risks') IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Checkpoint is missing required bounded fields' USING ERRCODE = '22023';
   END IF;
+  IF octet_length(p_checkpoint::text) > 20000 OR EXISTS (
+    SELECT 1
+    FROM jsonb_object_keys(p_checkpoint) AS checkpoint_key(key)
+    WHERE key NOT IN (
+      'completedWork', 'changedFiles', 'artifactRef', 'testCommands',
+      'testResults', 'unresolvedQuestions', 'risks', 'nextAction',
+      'resumePrompt', 'branch', 'commitSha', 'status'
+    )
+  ) THEN
+    RAISE EXCEPTION 'Checkpoint contains unknown fields or exceeds the 20 KB limit' USING ERRCODE = '22023';
+  END IF;
 
   IF jsonb_typeof(p_checkpoint->'testResults') NOT IN ('string', 'null')
      OR length(coalesce(p_checkpoint->>'testResults', '')) > 4000
