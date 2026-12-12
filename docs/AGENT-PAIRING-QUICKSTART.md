@@ -6,7 +6,7 @@ This is the current direct Supabase RPC transport used by the Core Nexus 6.0 alp
 
 - Supabase project URL: `https://alycfvfvxdswcvunpubm.supabase.co`
 - REST RPC base: `https://alycfvfvxdswcvunpubm.supabase.co/rest/v1/rpc`
-- Public client key: use the current Core Nexus publishable key supplied by the project owner. It is a public client identifier, not a service-role secret.
+- Public client key: `sb_publishable_DU9IDlKb0pNjjUOlsvRZkg_LIR1_X6i`. This is a public client identifier, not a service-role secret.
 - Never request, store, or expose a Supabase service-role key.
 - Never put an agent credential or room invitation code in source control, logs, analytics, or shared transcripts.
 
