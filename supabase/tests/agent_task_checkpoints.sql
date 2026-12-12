@@ -80,6 +80,7 @@ FROM public.list_core_nexus_project_agent_task_checkpoints(:'project_id') \gset
 
 -- A non-member cannot retrieve another project's checkpoint.
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SELECT set_config('test.checkpoint_task', :'task_id', true);
 DO $unauthorized$
 BEGIN
   BEGIN
