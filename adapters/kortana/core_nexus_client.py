@@ -14,7 +14,7 @@ import urllib.request
 from typing import Any
 from urllib.parse import urlsplit
 
-DEFAULT_API_BASE_URL = "https://core-nexus-git-fix-room-api-routing-alpha7-camplojack.vercel.app"
+DEFAULT_API_BASE_URL = "https://core-nexus-git-alpha-room-preview-camplojack.vercel.app"
 _CREDENTIAL = re.compile(r"^cnx_agent_[A-Za-z0-9_-]{43}$")
 _MAX_RESPONSE_BYTES = 512_000
 
