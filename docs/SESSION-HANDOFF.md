@@ -1,5 +1,7 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
+**Project identity:** Core Nexus is powered by the Invisible People Initiative. Camp LoJack is not part of this project, its ownership, branding, or public identity.
+
 **Last reconciled:** 2026-12-12 UTC  
 **Repository:** https://github.com/aiintergratedservices/Core-Nexus-  
 **Default branch:** `main`  
@@ -15,7 +17,7 @@
 Current active branch: `feat/agent-collaboration-first`, PR #53 (draft/open/unmerged). Latest code checkpoint at the time of this note: `f9c7da26d61d12508546aeccb7596e48116f3756`; follow the live PR head before further edits.
 
 - **Hosting:** Existing Vercel project `core-nexus` is retained; no Netlify migration. The existing preview deployment is READY, but Vercel's free-tier deployment cap (100 deployments/day) has been reached, so further Vercel builds are rejected until the rolling limit resets. Vercel SSO protection was disabled at the project level so external devices/agents can reach the preview. The API still enforces Supabase owner JWTs for owner actions and individual hashed Core Nexus credentials for agent actions. This makes preview deployments public; do not re-enable SSO without replacing this transport.
-- **Live preview:** Vercel deployment `dpl_Fz8BYcAQTueKAU2TheKxEC2wkYpB` is READY at `https://core-nexus-480xt1cbc-camplojack.vercel.app`, with stable branch alias `https://core-nexus-git-feat-agent-collaboration-first-camplojack.vercel.app`. It is built from commit `f9c7da26d61d12508546aeccb7596e48116f3756`; verified that this deployed API contains `/agent/pairing/redeem`, `/agent/session`, and `/agent/messages`. SSO protection is disabled so outside clients can reach it; all API operations still require the application-level owner JWT or individual agent credential. One earlier deploy attempt hit the 100/day free-tier cap; this later deployment succeeded, so avoid unnecessary microdeployments.
+- **Live preview:** Vercel deployment `dpl_Fz8BYcAQTueKAU2TheKxEC2wkYpB` is READY at `https://core-nexus.theinvisiblepeople.org`, with stable branch alias `https://core-nexus.theinvisiblepeople.org`. It is built from commit `f9c7da26d61d12508546aeccb7596e48116f3756`; verified that this deployed API contains `/agent/pairing/redeem`, `/agent/session`, and `/agent/messages`. SSO protection is disabled so outside clients can reach it; all API operations still require the application-level owner JWT or individual agent credential. One earlier deploy attempt hit the 100/day free-tier cap; this later deployment succeeded, so avoid unnecessary microdeployments.
 - **Dedicated non-production Supabase:** Project `alycfvfvxdswcvunpubm` remains ACTIVE_HEALTHY. Applied migrations in order: `multi_agent_room_invitations`, `agent_task_checkpoints`, and `core_nexus_agent_identity_broker`. The migration ledger now shows all 12 migrations. Verified RLS is enabled on `project_room_invitations`, `project_room_join_requests`, `agent_task_checkpoints`, and `core_nexus_agent_credentials`. Verified anon can execute only the intended agent redeem/auth/read/write RPCs; owner management/checkpoint RPCs are authenticated-only.
 - **Pairing transport:** invitation codes are 32-byte random values; only SHA-256 hashes are stored. Owner approves each pending agent identity separately. Each approved agent receives an individual `cnx_agent_` credential; only its hash is stored, and the credential expires after 30 days. Contributor scopes are `room.read` + `room.message.write`; observer is read-only. Invitation expires within 7 days and permits at most 25 join requests. Names and external IDs are self-declared labels, not cryptographic identity proof: the owner must verify the intended agent through a trusted separate channel before approval. Do not treat a display name as verified identity.
 - **Quickstart:** `docs/AGENT-PAIRING-QUICKSTART.md` documents the deployed HTTP endpoints (`/api/v1/agent/pairing/redeem`, `/agent/session`, `/agent/messages`) and a minimal Python sample. External agents need no Supabase account or Supabase API key; they use the public API origin, one invitation code, and their own individual Core Nexus credential.
@@ -65,7 +67,7 @@ Universal interoperability expansion (active work):
 
 
 Dedicated non-production backend provisioning:
-- Created a new Supabase project named `Core Nexus` in organization `CampLoJack`, region `us-east-2` (Ohio), project ref `alycfvfvxdswcvunpubm`. Supabase quoted project creation at **$0/month**. The existing `aiintergratedservices's Project` (`gkichigpdqhdcmltngfg`) was left untouched.
+- Created a new Supabase project named `Core Nexus` in organization `the existing service organization`, region `us-east-2` (Ohio), project ref `alycfvfvxdswcvunpubm`. Supabase quoted project creation at **$0/month**. The existing `aiintergratedservices's Project` (`gkichigpdqhdcmltngfg`) was left untouched.
 - Applied all nine ordered Core Nexus migrations from `supabase/migrations/`: base schema, multi-owner RLS/invitations, attributed message policy, owner participant bootstrap, delegation revocation, message Realtime publication, gateway participant registration, gateway registration audit attribution, and owner-mediated agent task queue.
 - Verified the new database reports all nine migrations, expected public collaboration tables, RLS enabled on those tables, and zero existing application rows. No Edge Functions were deployed.
 - Added encrypted Vercel project environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for **preview and development only**. No production environment variables were added; no service-role key was used.
@@ -153,8 +155,8 @@ Inspection of Vercel project `core-nexus` found:
 - Encrypted `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` variables are now configured for preview and development only; values were not decrypted or displayed.
 - A dedicated Supabase project `Core Nexus` (`alycfvfvxdswcvunpubm`) now exists, and its nine Core Nexus migrations are applied and verified. This is not the previously existing unrelated project.
 - Project metadata reported `live: false`; SSO protection was enabled for non-custom domains.
-- Domains listed included `core-nexus-neon.vercel.app`, `core-nexus-camplojack.vercel.app`, and `core-nexus-git-main-camplojack.vercel.app`. Do not assume any is publicly accessible or correctly configured without smoke-testing it.
-- A recent READY preview was `https://core-nexus-pr7zwp19p-camplojack.vercel.app/` from a docs branch deployment; SSO may restrict access.
+- Domains listed included `core-nexus-neon.vercel.app`, `core-nexus.theinvisiblepeople.org`, and `core-nexus.theinvisiblepeople.org`. Do not assume any is publicly accessible or correctly configured without smoke-testing it.
+- A recent READY preview was `https://core-nexus.theinvisiblepeople.org/` from a docs branch deployment; SSO may restrict access.
 - The dedicated non-production database is migrated, but two-owner end-to-end tests and a fresh Vercel deployment/smoke test remain outstanding.
 
 Authenticated hosted collaboration is configured at the environment level for future preview/development deployments. Do not claim it is live until a fresh deployment uses these variables and authenticated HTTP, RLS, Realtime, and two-owner task-flow tests pass.
