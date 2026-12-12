@@ -54,7 +54,6 @@ import com.corenexus.mobile.ui.RoomRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private val Ice = Color(0xFFEAF4FF)
 private val Deep = Color(0xFF102B49)
 private val Gold = Color(0xFFFFD36A)
 
