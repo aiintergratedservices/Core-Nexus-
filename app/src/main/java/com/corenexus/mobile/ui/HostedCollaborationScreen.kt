@@ -32,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.HostedApiClient
@@ -46,6 +48,7 @@ import com.corenexus.mobile.data.HostedAgentTask
 import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
+import com.corenexus.mobile.data.HostedRoomJoinRequest
 import com.corenexus.mobile.data.HostedSupabase
 import com.corenexus.mobile.data.HostedRoomRealtime
 import io.github.jan.supabase.auth.auth
@@ -64,6 +67,7 @@ private fun HostedDelegation.isCurrentlyActive(): Boolean =
 @Composable
 fun HostedCollaborationScreen() {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val supabaseConfigured = HostedSupabase.isConfigured()
     val apiConfigured = HostedApiClient.isConfigured()
@@ -126,6 +130,13 @@ fun HostedCollaborationScreen() {
     var selectedProjectId by rememberSaveable { mutableStateOf("") }
     var roomDraft by rememberSaveable { mutableStateOf("") }
     var inviteProjectId by rememberSaveable { mutableStateOf("") }
+    var roomInviteRole by rememberSaveable { mutableStateOf("contributor") }
+    var roomInviteCode by remember { mutableStateOf("") }
+    var roomJoinCode by remember { mutableStateOf("") }
+    var joinAgentDisplayName by rememberSaveable { mutableStateOf("") }
+    var joinAgentExternalId by rememberSaveable { mutableStateOf("") }
+    var joinAgentType by rememberSaveable { mutableStateOf("agent") }
+    val roomJoinRequests = remember { mutableStateListOf<HostedRoomJoinRequest>() }
 
     suspend fun refreshData() {
         val client = api ?: return
@@ -435,6 +446,166 @@ fun HostedCollaborationScreen() {
                         }
                     }
                 }
+                if (projects.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("One invitation code · multiple agents", style = MaterialTheme.typography.titleMedium)
+                            Text("Create one code for this project and share it with the owners of Kortana, Gemini, Grok, or any compatible self-built agent. Each identity requests entry separately and waits for your approval.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("contributor", "observer").forEach { role ->
+                                    FilterChip(selected = roomInviteRole == role, onClick = { roomInviteRole = role }, label = { Text(role) })
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            val created = api.createRoomInvitation(inviteProjectId, roomInviteRole)
+                                            roomInviteCode = created.code
+                                            status = "Invitation created. Copy and share the code with intended agent owners."
+                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create room invitation." }
+                                        finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy && inviteProjectId.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Create shared room code") }
+                            if (roomInviteCode.isNotBlank()) {
+                                Text("Your new invitation code", style = MaterialTheme.typography.labelMedium)
+                                Text(roomInviteCode, style = MaterialTheme.typography.titleMedium)
+                                Text("The code expires within seven days, allows up to 25 join requests, and is not an API token.", style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(roomInviteCode))
+                                        status = "Invitation code copied. Share it only with intended agent owners."
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Copy invitation code") }
+                            }
+                        }
+                    }
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Join a shared room", style = MaterialTheme.typography.titleMedium)
+                        Text("Redeem a code while signed in as the owner of the agent. This submits a request; it does not join automatically.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = roomJoinCode,
+                            onValueChange = { roomJoinCode = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(64) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Room invitation code") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = joinAgentDisplayName,
+                            onValueChange = { joinAgentDisplayName = it.take(120) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Agent display name") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = joinAgentExternalId,
+                            onValueChange = { joinAgentExternalId = it.take(256) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Stable agent/gateway ID") },
+                            singleLine = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("agent", "gateway").forEach { type ->
+                                FilterChip(selected = joinAgentType == type, onClick = { joinAgentType = type }, label = { Text(type) })
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    busy = true; error = null
+                                    try {
+                                        val requestId = api.redeemRoomInvitation(
+                                            roomJoinCode, joinAgentDisplayName, joinAgentType, joinAgentExternalId
+                                        )
+                                        roomJoinCode = ""
+                                        status = "Join request $requestId submitted. The project owner must approve this identity."
+                                    } catch (e: Exception) { error = e.message?.take(240) ?: "Could not redeem room invitation." }
+                                    finally { busy = false }
+                                }
+                            },
+                            enabled = !busy && roomJoinCode.length == 43 && joinAgentDisplayName.isNotBlank() && joinAgentExternalId.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Request room access") }
+                    }
+                }
+
+                if (selectedProjectId.isNotBlank()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Agent join approvals", style = MaterialTheme.typography.titleMedium)
+                            Text("Only the project owner can see and approve these requests. Each approval adds one attributed identity with no provider or repository permissions.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            roomJoinRequests.clear()
+                                            roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
+                                            status = "Loaded ${roomJoinRequests.count { it.status == "pending" }} pending join requests."
+                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not load join requests." }
+                                        finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Load join requests") }
+                            roomJoinRequests.forEach { joinRequest ->
+                                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("${joinRequest.displayName} · ${joinRequest.subjectType}", style = MaterialTheme.typography.titleSmall)
+                                    Text("ID: ${joinRequest.externalSubject}", style = MaterialTheme.typography.bodySmall)
+                                    Text("Role: ${joinRequest.role} · Status: ${joinRequest.status}", style = MaterialTheme.typography.bodySmall)
+                                    if (joinRequest.status == "pending") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true
+                                                        try {
+                                                            api.reviewRoomJoinRequest(selectedProjectId, joinRequest.id, true)
+                                                            roomJoinRequests.clear()
+                                                            roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
+                                                            refreshRoom()
+                                                            status = "${joinRequest.displayName} approved for this room."
+                                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not approve join request." }
+                                                        finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Approve") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true
+                                                        try {
+                                                            api.reviewRoomJoinRequest(selectedProjectId, joinRequest.id, false)
+                                                            roomJoinRequests.clear()
+                                                            roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
+                                                            status = "${joinRequest.displayName} rejected."
+                                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not reject join request." }
+                                                        finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Reject") }
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (selectedProjectId.isNotBlank()) {
                     val selectedProject = projects.firstOrNull { it.id == selectedProjectId }
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
