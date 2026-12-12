@@ -71,9 +71,10 @@ BEGIN
       RAISE EXCEPTION 'Checkpoint list exceeds its item limit' USING ERRCODE = '22023';
     END IF;
     FOR v_item IN SELECT value FROM jsonb_array_elements(p_checkpoint->v_array_name) AS item(value) LOOP
-      IF jsonb_typeof(v_item) <> 'string'
-         OR length(trim(v_item #>> '{}')) NOT BETWEEN 1 AND
-           CASE v_array_name WHEN 'changedFiles' THEN 256 WHEN 'testCommands' THEN 500 ELSE 500 END THEN
+      IF jsonb_typeof(v_item) IS DISTINCT FROM 'string'
+         OR length(trim(v_item #>> '{}')) < 1
+         OR (v_array_name = 'changedFiles' AND length(v_item #>> '{}') > 256)
+         OR (v_array_name <> 'changedFiles' AND length(v_item #>> '{}') > 500) THEN
         RAISE EXCEPTION 'Checkpoint list contains an invalid item' USING ERRCODE = '22023';
       END IF;
     END LOOP;
