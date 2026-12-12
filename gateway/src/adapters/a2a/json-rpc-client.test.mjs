@@ -73,12 +73,15 @@ test("uses JSON-RPC GetTask, CancelTask, and ListTasks methods", async () => {
   });
   assert.equal((await client.getTask("task-1", { historyLength: 2 })).id, "task-1");
   assert.equal((await client.cancelTask("task-1")).id, "task-1");
-  assert.equal((await client.listTasks({ contextId: "ctx-1", pageSize: 5 })).tasks[0].id, "task-1");
+  assert.equal((await client.listTasks({ contextId: "ctx-1", pageSize: 5, historyLength: 2, statusTimestampAfter: "2026-01-01T00:00:00Z", includeArtifacts: false })).tasks[0].id, "task-1");
   assert.deepEqual(calls.map((call) => call.method), ["GetTask", "CancelTask", "ListTasks"]);
   assert.equal(calls[0].params.id, "task-1");
   assert.equal(calls[0].params.historyLength, 2);
   assert.equal(calls[1].params.tenant, "tenant-rpc");
   assert.equal(calls[2].params.contextId, "ctx-1");
+  assert.equal(calls[2].params.historyLength, 2);
+  assert.equal(calls[2].params.statusTimestampAfter, "2026-01-01T00:00:00Z");
+  assert.equal(calls[2].params.includeArtifacts, false);
 });
 
 test("requires exact JSON-RPC envelope correlation and sanitizes peer errors", async () => {
@@ -141,6 +144,7 @@ test("bounds requests, responses, task identifiers, and list pagination", async 
   await assert.rejects(oversized.sendMessage("hello"), /size limit/);
   await assert.rejects(oversized.getTask(" "), /taskId/);
   await assert.rejects(oversized.listTasks({ pageSize: 101 }), /pageSize/);
+  await assert.rejects(oversized.listTasks({ historyLength: 101 }), /historyLength/);
   const noText = new A2AJsonRpcClient({
     agentCard: { ...card, defaultInputModes: ["application/json"] },
     selectedInterface: card.supportedInterfaces[1],
