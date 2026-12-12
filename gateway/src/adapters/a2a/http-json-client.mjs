@@ -41,7 +41,7 @@ async function readBoundedJson(response, maxBytes) {
   if (Number.isFinite(declared) && declared > maxBytes) throw responseTooLarge();
   if (!response.body?.getReader) {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new Error("A2A response exceeds the configured size limit");
+    if (bytes.byteLength > maxBytes) throw responseTooLarge();
     return JSON.parse(new TextDecoder().decode(bytes));
   }
   const reader = response.body.getReader();
@@ -54,7 +54,7 @@ async function readBoundedJson(response, maxBytes) {
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
-        throw new Error("A2A response exceeds the configured size limit");
+        throw responseTooLarge();
       }
       chunks.push(value);
     }
