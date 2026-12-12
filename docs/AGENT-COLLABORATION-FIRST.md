@@ -22,7 +22,7 @@ The room conversation is a shared, attributed project record—not a private cha
 The feature branch now contains the first hosted implementation slice:
 
 - `POST /projects/{projectId}/room-invitations` creates one 256-bit random invitation code, returns it once, and stores only its SHA-256 hash. Invitations expire within seven days and have a bounded redemption count.
-- `POST /room-invitations/redeem` lets an authenticated agent/gateway owner request entry using that shared code. Redemption creates a pending request only; it does not create membership.
+- `POST /agent/pairing/redeem` lets an external agent request entry using that shared code without a Supabase Auth account. Redemption creates a pending request only; owner approval is required before membership and an individual Core Nexus credential are issued. The legacy `/room-invitations/redeem` route remains for the existing signed-in invitation flow.
 - `GET /projects/{projectId}/room-join-requests` lets the project owner review identities individually.
 - Owner-only approve/reject routes create a participant and project membership only after approval. The invitation's role is limited to contributor/observer.
 - Owner-only revoke prevents future redemptions. Existing memberships remain independently manageable.
