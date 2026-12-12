@@ -45,6 +45,7 @@ import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedMessage
 import com.corenexus.mobile.data.HostedDelegation
 import com.corenexus.mobile.data.HostedAgentTask
+import com.corenexus.mobile.data.HostedAgentTaskCheckpoint
 import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
@@ -113,6 +114,7 @@ fun HostedCollaborationScreen() {
     val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
     val agentGrants = remember { mutableStateListOf<HostedDelegation>() }
     val agentTasks = remember { mutableStateListOf<HostedAgentTask>() }
+    val agentCheckpoints = remember { mutableStateListOf<HostedAgentTaskCheckpoint>() }
     val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
     var agentTaskInput by rememberSaveable { mutableStateOf("") }
     var gatewayRoundStatus by remember { mutableStateOf("") }
@@ -172,6 +174,7 @@ fun HostedCollaborationScreen() {
             roomDelegations.clear()
             agentGrants.clear()
             agentTasks.clear()
+            agentCheckpoints.clear()
             return
         }
         try {
@@ -180,6 +183,7 @@ fun HostedCollaborationScreen() {
             val nextDelegations = client.listDelegations(projectId)
             val nextAgentGrants = client.listProjectAgentGrants(projectId)
             val nextAgentTasks = client.listAgentTasks(projectId)
+            val nextAgentCheckpoints = runCatching { client.listProjectAgentTaskCheckpoints(projectId) }.getOrDefault(emptyList())
             val nextVoiceSessions = client.listVoiceSessions(projectId)
             roomMessages.clear()
             roomMessages.addAll(nextMessages)
@@ -191,6 +195,8 @@ fun HostedCollaborationScreen() {
             agentGrants.addAll(nextAgentGrants)
             agentTasks.clear()
             agentTasks.addAll(nextAgentTasks)
+            agentCheckpoints.clear()
+            agentCheckpoints.addAll(nextAgentCheckpoints)
             if (voiceSession?.id !in nextVoiceSessions.map { it.id }) {
                 voiceSession = nextVoiceSessions.firstOrNull()
             }
@@ -931,6 +937,22 @@ fun HostedCollaborationScreen() {
                                             enabled = !busy && connection != null,
                                             modifier = Modifier.fillMaxWidth()
                                         ) { Text("Claim and run on my gateway") }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+
+                            if (agentCheckpoints.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Saved agent resume checkpoints", style = MaterialTheme.typography.titleSmall)
+                                agentCheckpoints.forEach { saved ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("${saved.displayName} · Task ${saved.taskId.take(8)}", style = MaterialTheme.typography.labelMedium)
+                                        Text("Status: ${saved.checkpoint.optString("status")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Completed: ${saved.checkpoint.optString("completedWork")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Next: ${saved.checkpoint.optString("nextAction")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Resume prompt: ${saved.checkpoint.optString("resumePrompt")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Updated: ${saved.updatedAt}", style = MaterialTheme.typography.labelSmall)
                                     }
                                     HorizontalDivider()
                                 }
