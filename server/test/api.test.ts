@@ -653,3 +653,52 @@ test("POST /agent-tasks/:id/checkpoint saves validated checkpoint data through t
   assert.equal(rpcName, "save_core_nexus_agent_task_checkpoint");
   assert.deepEqual(rpcArgs.p_checkpoint, checkpoint);
 });
+
+
+test("GET /agent-tasks/:id/checkpoint returns the scoped checkpoint RPC result", async () => {
+  const taskId = "99999999-9999-4999-8999-999999999999";
+  const checkpoint = { taskId, checkpoint: { status: "paused", nextAction: "Resume review" } };
+  let rpcName = "";
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name;
+        return { data: checkpoint, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", `/api/v1/agent-tasks/${taskId}/checkpoint`, {
+    authorization: "Bearer owner-jwt"
+  }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { checkpoint });
+  assert.equal(rpcName, "get_core_nexus_agent_task_checkpoint");
+});
+
+test("GET /projects/:id/agent-checkpoints lists attributed project checkpoints", async () => {
+  const projectId = "44444444-4444-4444-8444-444444444444";
+  const rows = [{ task_id: "99999999-9999-4999-8999-999999999999", display_name: "Agent B", checkpoint: { status: "paused" } }];
+  let rpcName = "";
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name;
+        return { data: rows, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", `/api/v1/projects/${projectId}/agent-checkpoints`, {
+    authorization: "Bearer owner-jwt"
+  }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { checkpoints: rows });
+  assert.equal(rpcName, "list_core_nexus_project_agent_task_checkpoints");
+});
