@@ -54,6 +54,12 @@ If sources disagree, inspect code, migrations, CI, and connected services; recon
 - Export, deletion, retention, backup/restore, incident response.
 - Independent threat/security review and fixes.
 
+### P2 — universal interoperability (expanded)
+- Protocol-plural adapters for A2A, MCP, OpenAPI/REST, webhooks, JSON-RPC, SSE, WebSocket, gRPC, stdio/local subprocess, and selected queue transports.
+- Canonical task/event envelope, adapter manifest/registry, capability negotiation, safe limited mode, signed adapter releases, and a local conformance CLI.
+- Open language SDKs and starter agents; Python SDK PR #39 is the first in-progress language onramp.
+- Framework integrations should be thin wrappers around the canonical contract, not duplicate authorization logic. Closed assistants without an integration surface get a clearly labelled manual owner-relay path, not fake autonomous connectivity.
+
 ### P2 — complete the collaboration experience
 - Real peer critique and coordinator synthesis using actual provider outputs.
 - Streaming, cancellation, retry/backoff, provider health, cost/usage visibility.
