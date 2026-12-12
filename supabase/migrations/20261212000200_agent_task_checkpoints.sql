@@ -37,18 +37,18 @@ BEGIN
     RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '42501';
   END IF;
   IF p_checkpoint IS NULL OR jsonb_typeof(p_checkpoint) <> 'object'
-     OR jsonb_typeof(p_checkpoint->'completedWork') <> 'string'
+     OR jsonb_typeof(p_checkpoint->'completedWork') IS DISTINCT FROM 'string'
      OR length(trim(p_checkpoint->>'completedWork')) NOT BETWEEN 1 AND 4000
-     OR jsonb_typeof(p_checkpoint->'nextAction') <> 'string'
+     OR jsonb_typeof(p_checkpoint->'nextAction') IS DISTINCT FROM 'string'
      OR length(trim(p_checkpoint->>'nextAction')) NOT BETWEEN 1 AND 2000
-     OR jsonb_typeof(p_checkpoint->'resumePrompt') <> 'string'
+     OR jsonb_typeof(p_checkpoint->'resumePrompt') IS DISTINCT FROM 'string'
      OR length(trim(p_checkpoint->>'resumePrompt')) NOT BETWEEN 1 AND 4000
-     OR jsonb_typeof(p_checkpoint->'status') <> 'string'
+     OR jsonb_typeof(p_checkpoint->'status') IS DISTINCT FROM 'string'
      OR p_checkpoint->>'status' NOT IN ('paused', 'blocked', 'completed')
-     OR jsonb_typeof(p_checkpoint->'changedFiles') <> 'array'
-     OR jsonb_typeof(p_checkpoint->'testCommands') <> 'array'
-     OR jsonb_typeof(p_checkpoint->'unresolvedQuestions') <> 'array'
-     OR jsonb_typeof(p_checkpoint->'risks') <> 'array' THEN
+     OR jsonb_typeof(p_checkpoint->'changedFiles') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_checkpoint->'testCommands') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_checkpoint->'unresolvedQuestions') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_checkpoint->'risks') IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Checkpoint is missing required bounded fields' USING ERRCODE = '22023';
   END IF;
 
