@@ -4,6 +4,10 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 **Status: 6.0 alpha development line.** This repository contains working Android, gateway, API, and database components. It is not yet a production-ready commercial release. Distinguish implemented code, CI-verified behavior, connected services, and physical-device verification.
 
+## AI and contributor continuity — read first
+
+Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`](AGENTS.md) before making changes. For a new chat or assistant handoff, follow [AI Assistant Onboarding](docs/AI-ASSISTANT-ONBOARDING.md), then read the [Project Operating Mode](docs/PROJECT-OPERATING-MODE.md) and [current Session Handoff](docs/SESSION-HANDOFF.md). The handoff is updated at the end of each work session with exact commits, test evidence, blockers, and the next action. Do not restart completed work or rely on stale chat summaries.
+
 ## Current implementation
 
 ### Android application
@@ -72,6 +76,8 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 ## Key documentation
 
+- [AI assistant onboarding](docs/AI-ASSISTANT-ONBOARDING.md)
+- [Project operating mode](docs/PROJECT-OPERATING-MODE.md)
 - [6.0 roadmap](docs/6.0-ROADMAP.md)
 - [Current session handoff](docs/SESSION-HANDOFF.md)
 - [6.0.0-alpha.5 release notes](docs/RELEASE-NOTES-6.0.0-alpha.5.md)
