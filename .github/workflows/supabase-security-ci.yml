@@ -69,3 +69,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/agent_task_queue.sql
       - name: Run durable agent task checkpoint tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/agent_task_checkpoints.sql
+      - name: Run multi-agent room invitation tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/multi_agent_room_invitations.sql
