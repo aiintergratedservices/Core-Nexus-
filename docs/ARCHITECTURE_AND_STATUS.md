@@ -5,7 +5,7 @@
 - Release line: `6.0.0-alpha.5`
 - Android package: `com.corenexus.mobile`
 - Android version code: `66`
-- Main revision audited: `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`
+- Main revision audited: `c80f1247f78463736a326de5a49564101a4ecd4b`
 - Current Android CI: [run 48904611316](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611316)
 - Current CodeQL: [run 48904611270](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611270)
 
