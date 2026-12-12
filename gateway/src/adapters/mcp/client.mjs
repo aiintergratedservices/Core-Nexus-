@@ -139,7 +139,7 @@ export class McpAdapterClient {
     const authProvider = oauthClientProvider ?? (typeof tokenProvider === "function" ? {
       token: async () => {
         const token = await tokenProvider();
-        if (typeof token !== "string" || !token.trim() || token.length > 8192 || /[\\r\\n]/.test(token)) throw new Error("MCP bearer token provider returned an invalid token");
+        if (typeof token !== "string" || !token.trim() || token.length > 8192 || /[\r\n]/.test(token)) throw new Error("MCP bearer token provider returned an invalid token");
         return token;
       }
     } : undefined);
