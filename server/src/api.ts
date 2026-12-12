@@ -403,7 +403,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { invitationId: roomInviteRevokeMatch[2], revoked: true });
       }
 
-      const agentCredentialRevokeMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/agent-credentials\\/([0-9a-f-]+)\\/revoke$/i);
+      const agentCredentialRevokeMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/agent-credentials\/([0-9a-f-]+)\/revoke$/i);
       if (agentCredentialRevokeMatch && uuid(agentCredentialRevokeMatch[1]) && uuid(agentCredentialRevokeMatch[2]) && method === "POST") {
         const result = await supabase.rpc("revoke_core_nexus_agent_credential", {
           p_project_id: agentCredentialRevokeMatch[1],
