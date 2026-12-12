@@ -567,16 +567,17 @@ test("only the project owner can approve a pending room join request through the
   const projectId = "44444444-4444-4444-8444-444444444444";
   const requestId = "77777777-7777-4777-8777-777777777777";
   const participantId = "88888888-8888-4888-8888-888888888888";
-  let rpcName = "";
-  let rpcArgs: any;
+  const rpcCalls: Array<{ name: string; args?: any }> = [];
   const handler = createApiHandler({
     env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
     createClientImpl: (() => ({
       auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
       rpc: async (name: string, args?: any) => {
         if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        rpcName = name; rpcArgs = args;
-        return { data: participantId, error: null };
+        rpcCalls.push({ name, args });
+        if (name === "review_core_nexus_room_join_request") return { data: participantId, error: null };
+        if (name === "issue_core_nexus_agent_credential") return { data: "99999999-9999-4999-8999-999999999999", error: null };
+        throw new Error("Unexpected RPC " + name);
       }
     })) as any
   });
@@ -585,11 +586,19 @@ test("only the project owner can approve a pending room join request through the
     authorization: "Bearer owner-jwt"
   }), res);
   assert.equal(state.status, 200);
-  assert.equal(rpcName, "review_core_nexus_room_join_request");
-  assert.equal(rpcArgs.p_project_id, projectId);
-  assert.equal(rpcArgs.p_request_id, requestId);
-  assert.equal(rpcArgs.p_approve, true);
-  assert.deepEqual(state.body, { requestId, status: "approved", participantId });
+  const review = rpcCalls.find(call => call.name === "review_core_nexus_room_join_request");
+  const issue = rpcCalls.find(call => call.name === "issue_core_nexus_agent_credential");
+  assert.equal(review?.args.p_project_id, projectId);
+  assert.equal(review?.args.p_request_id, requestId);
+  assert.equal(review?.args.p_approve, true);
+  assert.ok(issue, "approval must issue an individual credential");
+  assert.equal(issue?.args.p_project_id, projectId);
+  assert.equal(issue?.args.p_request_id, requestId);
+  const response = state.body as any;
+  assert.equal(response.requestId, requestId);
+  assert.equal(response.status, "approved");
+  assert.equal(response.participantId, participantId);
+  assert.match(response.agentCredential, /^cnx_agent_[A-Za-z0-9_-]{43}$/);
 });
 
 
