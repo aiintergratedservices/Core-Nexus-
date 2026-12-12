@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 
 const A2A_VERSION = "1.0";
+export const A2A_PROTOCOL_VERSION = A2A_VERSION;
 const CARD_PATH = "/.well-known/agent-card.json";
 const MAX_CARD_BYTES = 256 * 1024;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
