@@ -1,8 +1,10 @@
 # Test and Release Gates
 
 ## Unit tests
-- Provider request/response parsing, sanitized errors, HTTPS/redirect policy, and bounded response handling.\n- Parallel multi-provider fan-out: bounded concurrency, stable result order, provider attribution, partial failure, and aggregate Convergence outcome.
-- Gateway capability validation, grant scope, expiry, nonce replay, revocation, and credential non-disclosure.\n- Cross-owner task queue claim/complete/fail/cancel, expiry, revocation checks, and attributed message creation.
+- Provider request/response parsing, sanitized errors, HTTPS/redirect policy, and bounded response handling.
+- Parallel multi-provider fan-out: bounded concurrency, stable result order, provider attribution, partial failure, and aggregate Convergence outcome.
+- Gateway capability validation, grant scope, expiry, nonce replay, revocation, and credential non-disclosure.
+- Cross-owner task queue claim/complete/fail/cancel, expiry, revocation checks, and attributed message creation.
 - Collective ownership, membership, attribution, and private-memory denial.
 - Voice consent matrix; voice-preserving dubbing requires explicit synthesis consent.
 - Convergence event state machine and reduced-motion mode.
@@ -10,7 +12,8 @@
 ## Integration tests
 - Fake gateway/provider conformance suite.
 - Cross-owner and cross-project isolation.
-- Revocation during an active streamed operation.\n- Two-owner/two-gateway end-to-end task lifecycle against a dedicated non-production Supabase project.
+- Revocation during an active streamed operation.
+- Two-owner/two-gateway end-to-end task lifecycle against a dedicated non-production Supabase project.
 - Provider timeout, cancellation, rate limit, malformed response, and retry bounds.
 - Database migration forward/backward compatibility.
 - Voice per-listener language routing and speaker attribution.
@@ -19,10 +22,14 @@
 - Startup/navigation/state restoration on min and target API devices.
 - Theme persistence, accessibility labels, dynamic text sizing, contrast, reduced motion.
 - Keystore vault encryption/decryption, key invalidation, app backup exclusion.
-- Offline, reconnect, airplane mode, and background/foreground transitions.\n- Parallel provider selection, partial failures, cancellation, and provider attribution.\n- Cross-device task queue notification, claim, completion, expiry, and recovery.
+- Offline, reconnect, airplane mode, and background/foreground transitions.
+- Parallel provider selection, partial failures, cancellation, and provider attribution.
+- Cross-device task queue notification, claim, completion, expiry, and recovery.
 
 ## Release checklist
-- [x] Current main Android unit-test/debug build and CodeQL workflows pass.\n- [ ] Hosted API and PostgreSQL security workflows pass on the final release candidate revision.\n- [ ] Clean reproducible release-candidate build and tests.
+- [x] Current main Android unit-test/debug build and CodeQL workflows pass.
+- [ ] Hosted API and PostgreSQL security workflows pass on the final release candidate revision.
+- [ ] Clean reproducible release-candidate build and tests.
 - [ ] Debug APK artifact verified and installed on a physical Android device.
 - [ ] Production signing key owner-controlled; never committed to repository.
 - [ ] Dependency/license and vulnerability review.
