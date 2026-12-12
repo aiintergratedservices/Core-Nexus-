@@ -69,7 +69,7 @@ Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`]
 ## Repository map
 
 - `app/` — Android client.
-- `gateway/` — universal personal-agent gateway reference runtime.
+- `gateway/` — universal personal-agent gateway reference runtime, adapter manifests, conformance fixtures, and the Python SDK.
 - `server/` — Vercel-hosted Collective API and OpenAPI contract.
 - `supabase/` — ordered SQL migrations and PostgreSQL security tests.
 - `docs/` — product, architecture, security, integration, and release specifications.
@@ -83,6 +83,9 @@ Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`]
 - [6.0.0-alpha.5 release notes](docs/RELEASE-NOTES-6.0.0-alpha.5.md)
 - [Architecture and provider status](docs/ARCHITECTURE_AND_STATUS.md)
 - [Universal gateway contract](docs/GATEWAY-CONTRACT.md)
+- [Universal agent interoperability architecture](docs/UNIVERSAL-AGENT-INTEROPERABILITY.md)
+- [Python gateway SDK (alpha)](gateway/python/README.md)
+- [Adapter manifests and conformance](gateway/adapters/README.md)
 - [Universal agent interoperability architecture and compatibility matrix](docs/UNIVERSAL-AGENT-INTEROPERABILITY.md)
 - [Kortana gateway integration](docs/KORTANA-GATEWAY-INTEGRATION.md)
 - [Collective security model](docs/COLLECTIVE-SECURITY.md)
