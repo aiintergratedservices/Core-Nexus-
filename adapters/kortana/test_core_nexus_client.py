@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from core_nexus_client import CoreNexusError, CoreNexusRoomClient
+from core_nexus_client import CoreNexusError, CoreNexusRoomClient, _NoRedirectHandler
 
 TOKEN = "cnx_agent_" + "a" * 43
 
@@ -31,12 +31,12 @@ class RoomClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CoreNexusRoomClient("https://example.invalid", "not-a-token")
 
-    @patch("core_nexus_client.urllib.request.urlopen")
+    @patch("core_nexus_client.urllib.request.build_opener")
     def test_session_uses_bearer_and_returns_identity(self, open_url):
-        open_url.return_value = FakeResponse({"agent": {"displayName": "Kortana"}})
+        open_url.return_value.open.return_value = FakeResponse({"agent": {"displayName": "Kortana"}})
         result = self.client.session()
         self.assertEqual(result["agent"]["displayName"], "Kortana")
-        request = open_url.call_args.args[0]
+        request = open_url.return_value.open.call_args.args[0]
         self.assertEqual(request.get_method(), "GET")
         self.assertEqual(request.get_header("Authorization"), "Bearer " + TOKEN)
 
@@ -50,7 +50,7 @@ class RoomClientTests(unittest.TestCase):
         self.assertEqual(request.get_method(), "POST")
         self.assertEqual(json.loads(request.data), {"content": "hello"})
 
-    def test_rejects_empty_or_oversized_message(self):
+    def test_redirects_are_never_followed(self):\n        handler = _NoRedirectHandler()\n        self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://other.example/"))\n\n    def test_rejects_empty_or_oversized_message(self):
         with self.assertRaises(ValueError):
             self.client.post_message(" ")
         with self.assertRaises(ValueError):
@@ -59,7 +59,7 @@ class RoomClientTests(unittest.TestCase):
     @patch("core_nexus_client.urllib.request.urlopen")
     def test_transport_error_does_not_leak_credential(self, open_url):
         import urllib.error
-        open_url.side_effect = urllib.error.URLError("private detail")
+        open_url.return_value.open.side_effect = urllib.error.URLError("private detail")
         with self.assertRaises(CoreNexusError) as raised:
             self.client.session()
         self.assertNotIn(TOKEN, str(raised.exception))
