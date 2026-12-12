@@ -224,17 +224,23 @@ export class A2AJsonRpcClient {
     return result;
   }
 
-  async listTasks({ contextId, status, pageSize = 20, pageToken, signal } = {}) {
+  async listTasks({ contextId, status, pageSize = 20, pageToken, historyLength, statusTimestampAfter, includeArtifacts, signal } = {}) {
     if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) throw new RangeError("pageSize must be between 1 and 100");
     if (contextId !== undefined) validateId(contextId, "contextId");
     if (status !== undefined && (typeof status !== "string" || status.length > 64)) throw new TypeError("status is invalid");
     if (pageToken !== undefined && (typeof pageToken !== "string" || pageToken.length > 512)) throw new TypeError("pageToken is invalid");
+    if (historyLength !== undefined && (!Number.isInteger(historyLength) || historyLength < 0 || historyLength > 100)) throw new RangeError("historyLength must be between 0 and 100");
+    if (statusTimestampAfter !== undefined && (typeof statusTimestampAfter !== "string" || !Number.isFinite(Date.parse(statusTimestampAfter)))) throw new TypeError("statusTimestampAfter must be an ISO date-time");
+    if (includeArtifacts !== undefined && typeof includeArtifacts !== "boolean") throw new TypeError("includeArtifacts must be boolean");
     return this.#rpc("ListTasks", {
       ...(this.interface.tenant ? { tenant: this.interface.tenant } : {}),
       ...(contextId ? { contextId } : {}),
       ...(status ? { status } : {}),
       pageSize,
-      ...(pageToken ? { pageToken } : {})
+      ...(pageToken ? { pageToken } : {}),
+      ...(historyLength !== undefined ? { historyLength } : {}),
+      ...(statusTimestampAfter ? { statusTimestampAfter } : {}),
+      ...(includeArtifacts !== undefined ? { includeArtifacts } : {})
     }, { signal });
   }
 }
