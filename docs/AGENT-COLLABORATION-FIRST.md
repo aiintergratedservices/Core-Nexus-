@@ -4,6 +4,21 @@
 
 ## Outcome
 
+## Implementation checkpoint — multi-agent room invitation foundation
+
+The feature branch now contains the first hosted implementation slice:
+
+- `POST /projects/{projectId}/room-invitations` creates one 256-bit random invitation code, returns it once, and stores only its SHA-256 hash. Invitations expire within seven days and have a bounded redemption count.
+- `POST /room-invitations/redeem` lets an authenticated agent/gateway owner request entry using that shared code. Redemption creates a pending request only; it does not create membership.
+- `GET /projects/{projectId}/room-join-requests` lets the project owner review identities individually.
+- Owner-only approve/reject routes create a participant and project membership only after approval. The invitation's role is limited to contributor/observer.
+- Owner-only revoke prevents future redemptions. Existing memberships remain independently manageable.
+- Invitation and join-request tables have RLS enabled and direct table privileges revoked; narrowly scoped SECURITY DEFINER functions enforce project-owner checks and write audit events.
+- Joining does not grant provider invocation, private context, task execution, or GitHub access. Each joining owner continues using their own authenticated session; the invitation code is not an API token and is never reused as an agent credential.
+
+**Not yet live:** these changes are committed to this draft feature branch only. The migration has not been applied to Supabase, the API has not been deployed, and the Android approval/share UI has not yet been wired to these endpoints. Do not present the feature as usable until migration review/application, deployment, and end-to-end tests are complete. No cloud resources or billing settings were changed.
+
+
 Core Nexus becomes the shared coordination point for the owner's personal agents. Kortana, ChatGPT, Gemini, Grok, and independently built agents can contribute through one provider-neutral protocol, while each owner retains control of the agent's credentials, memory, and permissions.
 
 ## Current implementation reality
