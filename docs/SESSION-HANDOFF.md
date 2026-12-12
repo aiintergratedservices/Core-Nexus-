@@ -56,11 +56,12 @@ No application code, database, migration, environment variable, secret, deployme
 
 
 A2A adapter implementation (active branch):
-- PR preparation branch `feat/a2a-http-json-client-main` is based on the merged validator/main baseline `ed48f885c560fe8e396d9c423e535d8031722e3f`.
-- Adds an outbound A2A 1.0 HTTP+JSON client: Agent Card discovery, preference-ordered interface selection, version/tenant headers, text `message:send`, task lookup/cancellation, explicit bearer injection, signature-verifier hook, cross-origin opt-in, HTTPS/loopback rules, redirect rejection, request timeouts, bounded responses, and cancellation.
-- Adds A2A adapter manifest, conformance cases, usage/security docs, and tests. It does not yet support A2A JSON-RPC/gRPC, streaming, files/media, push notifications, OAuth token acquisition, inbound A2A server, or automatic registry. DNS rebinding must be handled by outbound network policy.
+- A2A client PR #47 is open: https://github.com/aiintergratedservices/Core-Nexus-/pull/47. Branch `feat/a2a-http-json-client-main`, latest head `01de7d0a7842c1288dde4b7220e28ecfd6adf41d`, based on merged main baseline `ed48f885c560fe8e396d9c423e535d8031722e3f`.
+- Adds outbound A2A 1.0 HTTP+JSON: Agent Card discovery, preference-ordered interface selection, version/tenant headers, text `message:send`, task lookup/cancellation, explicit owner-provided Authorization value, signature-verifier hook, explicit cross-origin opt-in, HTTPS/loopback rules, redirect rejection, bounded response/discovery sizes, timeouts, cancellation, and strict query/private-address checks.
+- Adds A2A adapter manifest, conformance cases, usage/security docs, and mock-based tests. Gateway CI run #132 (`48917704559`) passed Node gateway/adapter tests and Python SDK tests. CodeQL run #82 (`48917704616`) passed JavaScript/TypeScript and Java/Kotlin analysis. An earlier test run caught a direct-constructor query-parameter validation gap; this was fixed and the latest complete run is green.
+- Limitations remain explicit: A2A JSON-RPC/gRPC, streaming, files/media, push notifications, OAuth token acquisition, inbound A2A server, automatic registry, and DNS pinning/egress enforcement are not implemented. DNS rebinding/private resolution must be blocked by deployment outbound network policy. This adapter is experimental and not conformance-certified.
 - Current official standards baseline: A2A 1.0.0 and MCP 2026-07-28; see linked references in `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md`.
-- Next: open PR, run gateway/Python CI and CodeQL, fix failures, then merge only with all relevant checks green.
+- Next: merge PR #47 after reviewing latest PR state; then implement MCP using the official TypeScript SDK v2 (`@modelcontextprotocol/client` 2.5.0, verified in its official package manifest), with explicit `versionNegotiation: { mode: 'auto' }` or pinned modern mode and legacy support kept distinct.
 
 ## Merged implementation baseline
 
