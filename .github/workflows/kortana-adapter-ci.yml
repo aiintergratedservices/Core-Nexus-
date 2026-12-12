@@ -1,0 +1,29 @@
+name: Kortana adapter CI
+on:
+  push:
+    branches: [ "main", "release/6.0.0-alpha" ]
+    paths:
+      - "adapters/kortana/**"
+      - ".github/workflows/kortana-adapter-ci.yml"
+  pull_request:
+    paths:
+      - "adapters/kortana/**"
+      - ".github/workflows/kortana-adapter-ci.yml"
+permissions:
+  contents: read
+concurrency:
+  group: kortana-adapter-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Run adapter unit tests
+        run: python -m unittest discover -s adapters/kortana -p "test_*.py" -v
+      - name: Compile adapter
+        run: python -m compileall -q adapters/kortana
