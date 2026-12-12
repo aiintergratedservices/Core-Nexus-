@@ -601,7 +601,7 @@ class HostedApiClient(
         requireUuid(requestId)
         val action = if (approve) "approve" else "reject"
         val response = request("POST", "/projects/$projectId/room-join-requests/$requestId/$action")
-        return response.optString("participantId").takeIf { it.isNotBlank() && it != "null" }
+        return response.optString("agentCredential").takeIf { it.isNotBlank() && it != "null" }
     }
 
     suspend fun revokeRoomInvitation(projectId: String, invitationId: String) {
