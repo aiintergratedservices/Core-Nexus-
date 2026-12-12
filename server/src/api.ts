@@ -48,6 +48,37 @@ export function validateCreateProject(body: unknown): { name: string; descriptio
   return { name: body.name.trim(), description: typeof body.description === "string" ? body.description : "" };
 }
 
+export function validateAgentTaskCheckpoint(value: unknown): JsonRecord | null {
+  if (!isRecord(value)) return null;
+  if (!boundedText(value.completedWork, 4000) ||
+      !boundedText(value.nextAction, 2000) ||
+      !boundedText(value.resumePrompt, 4000) ||
+      !["paused", "blocked", "completed"].includes(String(value.status)) ||
+      !stringArray(value.changedFiles, 50, 256) ||
+      !stringArray(value.testCommands, 20, 500) ||
+      !stringArray(value.unresolvedQuestions, 20, 500) ||
+      !stringArray(value.risks, 20, 500)) return null;
+  if (value.testResults !== undefined && (typeof value.testResults !== "string" || value.testResults.length > 4000)) return null;
+  if (value.branch !== undefined && (typeof value.branch !== "string" || value.branch.length > 255)) return null;
+  if (value.artifactRef !== undefined && (typeof value.artifactRef !== "string" || value.artifactRef.length > 1024)) return null;
+  if (value.commitSha !== undefined && value.commitSha !== "" &&
+      (typeof value.commitSha !== "string" || !/^[0-9a-fA-F]{7,40}$/.test(value.commitSha))) return null;
+  return {
+    completedWork: value.completedWork.trim(),
+    changedFiles: value.changedFiles,
+    artifactRef: typeof value.artifactRef === "string" ? value.artifactRef : "",
+    testCommands: value.testCommands,
+    testResults: typeof value.testResults === "string" ? value.testResults : "",
+    unresolvedQuestions: value.unresolvedQuestions,
+    risks: value.risks,
+    nextAction: value.nextAction.trim(),
+    resumePrompt: value.resumePrompt.trim(),
+    branch: typeof value.branch === "string" ? value.branch : "",
+    commitSha: typeof value.commitSha === "string" ? value.commitSha : "",
+    status: value.status
+  };
+}
+
 export function validateVoiceConsent(body: unknown): {
   transcription: boolean;
   translation: boolean;
@@ -517,6 +548,35 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
         if (action === "complete") return reply(res, 200, { taskId: match[1], completed: true, messageId: actionResult.data });
         return reply(res, 200, { taskId: match[1], [action === "claim" ? "claimed" : action === "fail" ? "failed" : "cancelled"]: true });
+      }
+
+      const taskCheckpointMatch = pathname.match(/^\/agent-tasks\/([0-9a-f-]+)\/checkpoint$/i);
+      if (taskCheckpointMatch && uuid(taskCheckpointMatch[1]) && method === "POST") {
+        const checkpoint = validateAgentTaskCheckpoint(body.checkpoint);
+        if (!checkpoint) return invalid(res, "Checkpoint requires bounded completedWork, nextAction, resumePrompt, status, changedFiles, testCommands, unresolvedQuestions, and risks fields.");
+        const result = await supabase.rpc("save_core_nexus_agent_task_checkpoint", {
+          p_task_id: taskCheckpointMatch[1],
+          p_checkpoint: checkpoint
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "CHECKPOINT_NOT_SAVED" });
+        return reply(res, 201, { checkpointId: result.data, taskId: taskCheckpointMatch[1], saved: true });
+      }
+      if (taskCheckpointMatch && uuid(taskCheckpointMatch[1]) && method === "GET") {
+        const result = await supabase.rpc("get_core_nexus_agent_task_checkpoint", {
+          p_task_id: taskCheckpointMatch[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { checkpoint: result.data ?? null });
+      }
+
+      const projectCheckpointsMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/agent-checkpoints$/i);
+      if (projectCheckpointsMatch && uuid(projectCheckpointsMatch[1]) && method === "GET") {
+        const result = await supabase.rpc("list_core_nexus_project_agent_task_checkpoints", {
+          p_project_id: projectCheckpointsMatch[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { checkpoints: result.data ?? [] });
       }
 
       const voiceProjectMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/voice-sessions$/i);
