@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import com.corenexus.mobile.data.GatewayContribution
 import com.corenexus.mobile.data.ProviderResult
+import com.corenexus.mobile.data.ProviderRegistry
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -222,6 +223,9 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
         it.projectId == activeGatewayScope.projectId && it.purpose == activeGatewayScope.purpose
     }
     val matchingGatewayCount = matchingGatewayConnections.size
+    val directProviders = ProviderRegistry.providers
+    var directProviderId by rememberSaveable { mutableStateOf(ProviderClient.PROVIDER_ID) }
+    val selectedDirectProvider = directProviders.firstOrNull { it.provider.providerId == directProviderId } ?: directProviders.first()
     var agentContributions by remember {
         mutableStateOf(matchingGatewayConnections.map { GatewayContribution(it.gatewayId, it.displayName, "ready", "") })
     }
@@ -356,6 +360,21 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (running) "Personal agents responding..." else "Invite authorized personal agents") }
 
+        Text("Optional direct-provider fallback", fontWeight = FontWeight.Bold)
+        Text(
+            "Choose a configured provider. Save its key in Home > Key Vault. Owner-approved personal gateways remain the preferred path.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            directProviders.forEach { configured ->
+                FilterChip(
+                    selected = directProviderId == configured.provider.providerId,
+                    onClick = { directProviderId = configured.provider.providerId },
+                    label = { Text(configured.displayName) },
+                    enabled = !running
+                )
+            }
+        }
         OutlinedButton(
             onClick = {
                 val asked = prompt.trim()
@@ -364,13 +383,13 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                 status = null
                 scope.launch {
                     try {
-                        when (val result = runtime.runOpenAi(asked)) {
+                        when (val result = runtime.runProvider(asked, selectedDirectProvider.provider.providerId)) {
                             is ProviderResult.Success -> {
-                                status = "OpenAI direct fallback completed in ${result.elapsedMs} ms."
+                                status = "${selectedDirectProvider.displayName} direct fallback completed in ${result.elapsedMs} ms."
                                 prompt = ""
                             }
                             is ProviderResult.Error -> {
-                                status = "OpenAI request failed (${result.code}); details were recorded in the room."
+                                status = "${selectedDirectProvider.displayName} request failed (${result.code}); details were recorded in the room."
                             }
                         }
                         messages.clear()
@@ -381,7 +400,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (err: Exception) {
-                        error = err.message ?: "OpenAI request failed"
+                        error = err.message ?: "${selectedDirectProvider.displayName} request failed"
                         phase = ConvergencePhase.ERROR
                     } finally {
                         running = false
@@ -390,12 +409,7 @@ private fun CollectiveScreen(runtime: RoomRuntime) {
             },
             enabled = prompt.isNotBlank() && !running,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (running) "OpenAI responding..." else "Ask OpenAI directly (optional fallback)") }
-        Text(
-            "This fallback uses the OpenAI key saved in Home. Prefer your connected personal gateway when available; gateway credentials stay with their owner.",
-            style = MaterialTheme.typography.bodySmall
-        )
-
+        ) { Text(if (running) "${selectedDirectProvider.displayName} responding..." else "Ask ${selectedDirectProvider.displayName} directly (optional fallback)") }
 
         Text("Owner decision", fontWeight = FontWeight.Bold)
         Text(
