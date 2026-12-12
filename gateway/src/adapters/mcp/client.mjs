@@ -14,6 +14,7 @@ function assertSafeEndpoint(value, { allowLoopbackHttp = false } = {}) {
   const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   const loopback = host === "localhost" || host === "::1" || host === "127.0.0.1";
   const loopbackDev = allowLoopbackHttp && loopback && url.protocol === "http:";
+  if (loopback && !loopbackDev) throw new Error("Loopback MCP endpoints are allowed only with explicit HTTP development mode");
   if (url.protocol !== "https:" && !loopbackDev) {
     throw new Error("Remote MCP endpoints require HTTPS; HTTP is permitted only for explicitly enabled loopback development");
   }
