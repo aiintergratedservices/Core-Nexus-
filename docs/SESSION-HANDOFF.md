@@ -23,7 +23,19 @@ Every new assistant/developer MUST read, in order:
 
 Chat summaries are not the source of truth. Recheck GitHub main, open PRs, CI, Vercel, and Supabase before acting.
 
-## Latest session checkpoint — 2026-12-12
+## Latest session checkpoint — 2026-12-11
+
+Dedicated non-production backend provisioning:
+- Created a new Supabase project named `Core Nexus` in organization `CampLoJack`, region `us-east-2` (Ohio), project ref `alycfvfvxdswcvunpubm`. Supabase quoted project creation at **$0/month**. The existing `aiintergratedservices's Project` (`gkichigpdqhdcmltngfg`) was left untouched.
+- Applied all nine ordered Core Nexus migrations from `supabase/migrations/`: base schema, multi-owner RLS/invitations, attributed message policy, owner participant bootstrap, delegation revocation, message Realtime publication, gateway participant registration, gateway registration audit attribution, and owner-mediated agent task queue.
+- Verified the new database reports all nine migrations, expected public collaboration tables, RLS enabled on those tables, and zero existing application rows. No Edge Functions were deployed.
+- Added encrypted Vercel project environment variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for **preview and development only**. No production environment variables were added; no service-role key was used.
+- Vercel environment variable names/targets were verified without decrypting values. A fresh deployment using these variables and live HTTP/API smoke tests are still pending.
+- Supabase database linter completed security/performance/health checks. It reported four RLS auth-initplan performance warnings and eleven authenticated-executable SECURITY DEFINER function warnings. These functions are intentionally callable by authenticated owners and contain explicit owner/project/delegation checks; nevertheless, review the warnings and test authorization before production. No warning was silently suppressed.
+- No user accounts, rooms, invitations, or real data were seeded. Two-owner Auth/RLS/Realtime/task lifecycle E2E tests remain pending.
+- This was a dedicated new project; no changes were made to the prior Supabase project, no production environment was configured, and no Kortana Termux/K3/PM2 service was touched.
+
+Created and merged the cross-assistant continuity system via PR #37:
 
 Created and merged the cross-assistant continuity system via PR #37:
 - `AGENTS.md`: mandatory instructions for every AI/human contributor.
@@ -80,28 +92,28 @@ The local multi-agent demo panel still uses deterministic fake agents for critiq
 - These checks do not prove live Supabase configuration, production migrations, physical-device acceptance, or production readiness.
 - Latest status check on docs-only main HEAD `494fa8b2a8483000b74b947e2423496099ba76fa` showed a Vercel failure linked to build-rate-limit. Treat as deployment infrastructure status, not proof of source-code failure. Recheck current CI.
 
-## External service audit — 2026-12-12
+## External service audit — updated 2026-12-11
 
-Read-only inspection of Vercel project `core-nexus` found:
-- Project exists; latest preview deployment reported READY.
-- Project runtime environment variable list was empty (no values were decrypted or displayed).
-- Supabase integration configurations exist at account level, but the project-level integration list did not show a Supabase resource attached to Core Nexus.
+Inspection of Vercel project `core-nexus` found:
+- Project exists; latest preview deployment reported READY before the new environment variables were added.
+- Encrypted `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` variables are now configured for preview and development only; values were not decrypted or displayed.
+- A dedicated Supabase project `Core Nexus` (`alycfvfvxdswcvunpubm`) now exists, and its nine Core Nexus migrations are applied and verified. This is not the previously existing unrelated project.
 - Project metadata reported `live: false`; SSO protection was enabled for non-custom domains.
 - Domains listed included `core-nexus-neon.vercel.app`, `core-nexus-camplojack.vercel.app`, and `core-nexus-git-main-camplojack.vercel.app`. Do not assume any is publicly accessible or correctly configured without smoke-testing it.
 - A recent READY preview was `https://core-nexus-pr7zwp19p-camplojack.vercel.app/` from a docs branch deployment; SSO may restrict access.
-- No live customer/non-production Supabase database migration or two-owner E2E test has been demonstrated.
+- The dedicated non-production database is migrated, but two-owner end-to-end tests and a fresh Vercel deployment/smoke test remain outstanding.
 
-Therefore authenticated hosted collaboration requests are expected to fail closed with `503 BACKEND_NOT_CONFIGURED` until a dedicated non-production Supabase project is intentionally selected, linked, configured with the required public URL and publishable/anon key, and migrations/tests are completed.
+Authenticated hosted collaboration is configured at the environment level for future preview/development deployments. Do not claim it is live until a fresh deployment uses these variables and authenticated HTTP, RLS, Realtime, and two-owner task-flow tests pass.
 
 Never add a Supabase service-role key. Never decrypt or print environment values. Do not select or create a database project by guessing which one the owner intends.
 
 ## Highest-priority next action — P0 backend connection
 
-1. Reinspect Vercel project and Supabase integration state; account-level integration presence is not project linkage.
-2. Identify the exact dedicated non-production Supabase project intended for Core Nexus. If none is clearly identified, ask the owner to select/create it; do not migrate an unknown database.
-3. Review the full ordered migration chain and backup/recovery plan.
-4. Connect only the intended non-production project to Vercel preview and configure required public runtime variables (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` or supported legacy public anon key). No service-role key.
-5. Apply migrations to that non-production project and validate Auth, RLS, Realtime, invitation identity matching, delegation/revocation, and complete task lifecycle using two distinct owner accounts and two independent gateways.
+1. Trigger a fresh Vercel preview deployment so it receives the new preview environment variables; confirm build status and inspect logs if it fails.
+2. Smoke-test `GET /api/v1/health` and verify the hosted API recognizes Supabase configuration without exposing credentials.
+3. Configure Supabase Auth redirect URLs/provider settings only after reviewing the app's intended sign-in flow; do not guess owner-facing redirect domains.
+4. Run two-owner integration tests for bootstrap, room creation, invitation/acceptance, membership isolation, message Realtime, gateway registration, explicit delegation, task claim/complete/fail/cancel, and revocation.
+5. Review/fix the reported database linter warnings with focused migrations and tests; retain intended authenticated SECURITY DEFINER RPCs only with verified owner checks and least privilege.
 6. Test the Android app against the live preview backend; record exact results and failures.
 7. Only after staging E2E and separate owner approval, plan production configuration/domain rollout.
 
