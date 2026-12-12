@@ -31,7 +31,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 ## Current release evidence
 
--- PRs #16, #17, #18, #27, and #33 are merged into `main`; these include saved voice consent, the cross-device task queue, security hardening, provider fallback, and parallel provider fan-out.
+- PRs #16, #17, #18, #27, and #33 are merged into `main`; these include saved voice consent, the cross-device task queue, security hardening, provider fallback, and parallel provider fan-out.
 - The current `main` revision passed Android unit tests, debug APK assembly, and CodeQL. Hosted API type-check/tests and PostgreSQL multi-owner/task-queue security tests passed on the preceding integration milestone; these CI checks use isolated test infrastructure, not a live customer backend.
 - A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611316).
 - CI success does not establish production service configuration or physical-device acceptance.
