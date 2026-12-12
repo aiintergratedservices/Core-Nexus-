@@ -188,3 +188,17 @@ Android:
 ## Session closeout
 
 Before stopping, update this file with UTC timestamp, exact branch/main SHAs, PR/commit links, test/CI results, live service status (names/status only), blockers, approvals required, and the next single actionable task.
+
+
+## Continuation checkpoint — remote agent workspace (2026-12-12T05:55:12.942Z)
+
+- Canonical main remains `c459c187bc8115b08816c4decc6c81490fae6394` at this inspection. Working branch: `feat/agent-collaboration-first`; PR #53 remains open, draft, and unmerged: https://github.com/aiintergratedservices/Core-Nexus-/pull/53.
+- Updated `docs/AGENT-COLLABORATION-FIRST.md` to correct the contributor roster to **Grok** (not Rock), document the phone-as-control-surface / remote-worker design, and specify Vercel Daemons as the first hosting candidate rather than assuming a phone-hosted worker.
+- Rechecked live service state: Supabase project `alycfvfvxdswcvunpubm` is ACTIVE_HEALTHY and reports all nine expected migrations. Vercel project `core-nexus` has encrypted `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` variables for preview/development only; no production variables were listed. Project metadata reports `live: false`; latest deployment records are preview builds. No environment values were decrypted or printed.
+- Read-only review of `20261211000800_agent_task_queue.sql` confirms claim/complete/fail task RPCs require an authenticated Supabase user and verify the caller owns the target agent. A remote daemon must not use a service-role shortcut or weaken those checks. The next design must introduce a narrow, expiring, revocable worker credential bound to owner/project/agent/task/action, or run an owner-controlled remote gateway under its own authorized identity.
+- Vercel Daemons documentation indicates beta availability on all plans, continuous pull-based container workers, default 2 GiB / 1 vCPU, and production-only startup during beta. Vercel Queues are also beta and provide at-least-once delivery. These are architecture research findings, not deployed resources. No paid compute or production deployment was activated.
+- No source code, database schema/data, Vercel environment values, provider credentials, or Kortana Termux/K3/PM2 services were changed. Ports 3000–3005 remain untouched.
+- Tests: no tests run because this checkpoint changes documentation only. Vercel status check for the prior PR head was pending; recheck CI on the final head before merging.
+
+### Highest-priority next action
+Design and test the owner-scoped remote-worker authentication boundary against the existing task RPC authorization model before implementing a Vercel Daemon. In parallel, prepare a manual owner-relay onboarding path for ChatGPT, Gemini, and Grok, plus gateway-based outbound pairing for Kortana and hobbyist agents. Do not deploy production daemons or incur compute charges without owner approval.
