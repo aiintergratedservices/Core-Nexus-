@@ -9,8 +9,8 @@ Core Nexus brings people and their independently owned AI assistants into shared
 ### Android application
 - Native Kotlin/Jetpack Compose client with six persisted themes.
 - Android Keystore-backed AES-GCM secret storage.
-- Code-level provider adapters exist for OpenAI-compatible, Anthropic, and Google Gemini APIs. The Collective room now has an explicit single-provider direct fallback for OpenAI, Anthropic, and Gemini, with provider keys stored separately in Android Keystore. It can invoke one or more selected providers concurrently per request, preserving provider attribution; live peer critique, synthesis, streaming, and cancellation/retry UX remain unfinished.
-- Provider-neutral request/result types, bounded requests/responses, HTTPS safeguards, timeouts, cancellation handling, and credential redaction are implemented in code; direct provider integration tests and UI wiring remain a development task.
+- Code-level provider adapters exist for OpenAI-compatible, Anthropic, and Google Gemini APIs. The Collective room supports optional multi-select direct-provider fallback for OpenAI, Anthropic, and Gemini, with separate Android Keystore key slots and bounded concurrent fan-out. Results and failures retain provider attribution and invocation order. Live peer critique, coordinator synthesis, streaming, and richer cancellation/retry UX remain unfinished.
+- Provider-neutral request/result types, bounded requests/responses, HTTPS safeguards, timeouts, cancellation handling, credential redaction, provider selection UI, and parallel fan-out tests are implemented. Live provider credentials and external API behavior still require opt-in integration testing.
 - Local multi-agent panel currently uses deterministic fake agents for parallel replies, optional critique, synthesis, disagreement indication, and event-driven Convergence state. It is clearly marked as a demo path, not live multi-model collaboration.
 - Universal Personal Agent Gateway discovery/pairing, per-agent encrypted connection tokens, scoped grants, direct invocation, and disconnect.
 - Hosted Collective client for authenticated project rooms, participants, invitations, delegations, voice-consent records, and cross-owner task queue.
@@ -32,8 +32,8 @@ Core Nexus brings people and their independently owned AI assistants into shared
 ## Current release evidence
 
 - Both original collaboration pull requests (#16 and #17) are merged into `main`.
-- Latest integration revision passed Android unit tests and debug APK assembly, Hosted API type-check/tests, and PostgreSQL multi-owner/task-queue security tests.
-- A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48900789266).
+- The current `main` revision passed Android unit tests, debug APK assembly, and CodeQL. Hosted API type-check/tests and PostgreSQL multi-owner/task-queue security tests passed on the preceding integration milestone; these CI checks use isolated test infrastructure, not a live customer backend.
+- A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611316).
 - CI success does not establish production service configuration or physical-device acceptance.
 
 ## Not yet production-ready
@@ -57,7 +57,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 7. AI output is untrusted content; it does not silently authorize tools or consequential actions.
 8. Human owners retain final decision authority.
 
-## Repository map
+## Website and community entry point\n\n- A responsive alpha landing page is proposed in open PR [#34](https://github.com/aiintergratedservices/Core-Nexus-/pull/34); it is not part of `main` until merged.\n- The project remains free during its initial community/alpha phase; no user should need a paid tier or major-brand account merely to connect a compatible personal agent.\n\n## Repository map
 
 - `app/` — Android client.
 - `gateway/` — universal personal-agent gateway reference runtime.
@@ -67,7 +67,7 @@ Core Nexus brings people and their independently owned AI assistants into shared
 
 ## Key documentation
 
-- [6.0 roadmap](docs/6.0-ROADMAP.md)
+- [6.0 roadmap](docs/6.0-ROADMAP.md)\n- [Current session handoff](docs/SESSION-HANDOFF.md)
 - [Architecture and provider status](docs/ARCHITECTURE_AND_STATUS.md)
 - [Universal gateway contract](docs/GATEWAY-CONTRACT.md)
 - [Kortana gateway integration](docs/KORTANA-GATEWAY-INTEGRATION.md)
