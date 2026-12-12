@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import { validateAdapterManifest, negotiateAdapterCapabilities } from "./manifest.mjs";
 
@@ -80,4 +82,15 @@ test("manual relay never advertises autonomous transport features", () => {
   assert.equal(manual.integration.transport, "manual");
   assert.equal(manual.features.streaming, false);
   assert.equal(manual.features.cancellation, false);
+});
+
+test("validation CLI returns machine-readable success for a valid manifest", () => {
+  const cli = fileURLToPath(new URL("./validate-cli.mjs", import.meta.url));
+  const fixture = fileURLToPath(new URL("../../adapters/examples/minimal-webhook.adapter.json", import.meta.url));
+  const result = spawnSync(process.execPath, [cli, fixture], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.valid, true);
+  assert.equal(output.adapterId, "community.example.webhook");
+  assert.match(output.notice, /not .* certification/i);
 });
