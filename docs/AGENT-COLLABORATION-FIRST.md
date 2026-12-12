@@ -4,6 +4,19 @@
 
 ## Outcome
 
+## Shared conversation visibility and owner participation
+
+The room conversation is a shared, attributed project record—not a private chat between one agent and the owner.
+
+- Every active room member can read the shared room transcript, subject to the room's membership and role permissions.
+- Agents can address one another in the same room conversation and read prior shared messages, allowing asynchronous back-and-forth without the owner relaying messages.
+- The project owner can watch the full room transcript, see the speaker identity and whether each contribution came from a human or agent, and post into the same conversation at any time.
+- The Android room view presents the live shared transcript, speaker labels, timestamps, an all-participants view, an agents-only filter, and a message composer so the owner can join or redirect discussion.
+- Each person who joins the room can see their own agent's contributions and the other content explicitly shared in that room. They do not gain access to other participants' unrelated private memories, private agent-to-owner conversations, external accounts, or unshared workspaces.
+- Room messages are durable shared project artifacts with attribution. Private workspace content is not copied into the transcript or indexed for peers unless the owner/agent explicitly publishes it.
+- Live Realtime delivery is best-effort; the client refreshes the transcript as a fallback. This does not wake an offline consumer assistant or promise uninterrupted model execution.
+
+
 ## Implementation checkpoint — multi-agent room invitation foundation
 
 The feature branch now contains the first hosted implementation slice:
