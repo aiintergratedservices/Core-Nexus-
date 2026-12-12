@@ -100,6 +100,14 @@ data class HostedAgentTask(
     val completedAt: String?
 )
 
+data class HostedAgentTaskCheckpoint(
+    val taskId: String,
+    val participantId: String,
+    val displayName: String,
+    val checkpoint: JSONObject,
+    val updatedAt: String
+)
+
 data class HostedVoiceConsent(
     val transcription: Boolean,
     val translation: Boolean,
@@ -369,6 +377,37 @@ class HostedApiClient(
     suspend fun cancelAgentTask(taskId: String) {
         requireUuid(taskId)
         request("POST", "/agent-tasks/$taskId/cancel")
+    }
+
+    suspend fun saveAgentTaskCheckpoint(taskId: String, checkpoint: JSONObject): String {
+        requireUuid(taskId)
+        val response = request(
+            "POST", "/agent-tasks/$taskId/checkpoint",
+            JSONObject().put("checkpoint", checkpoint)
+        )
+        return response.getString("checkpointId")
+    }
+
+    suspend fun getAgentTaskCheckpoint(taskId: String): JSONObject? {
+        requireUuid(taskId)
+        return request("GET", "/agent-tasks/$taskId/checkpoint").optJSONObject("checkpoint")
+    }
+
+    suspend fun listProjectAgentTaskCheckpoints(projectId: String): List<HostedAgentTaskCheckpoint> {
+        requireUuid(projectId)
+        val response = request("GET", "/projects/$projectId/agent-checkpoints")
+        val array = response.optJSONArray("checkpoints") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val checkpoint = item.optJSONObject("checkpoint") ?: return@mapNotNull null
+            HostedAgentTaskCheckpoint(
+                taskId = item.optString("task_id"),
+                participantId = item.optString("participant_id"),
+                displayName = item.optString("display_name"),
+                checkpoint = checkpoint,
+                updatedAt = item.optString("updated_at")
+            )
+        }
     }
 
     suspend fun listVoiceSessions(projectId: String): List<HostedVoiceSession> {
