@@ -6,9 +6,24 @@
 **Main HEAD at checkpoint:** `5034bdf076b92b7bd1f52dd6d2a91ddfcddd5be3`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
-**Android version:** `6.0.0-alpha.5`  
-**Android versionCode:** `66`  
+**Android version:** `6.0.0-alpha.6`  
+**Android versionCode:** `67`  
 **Continuity system:** merged via [PR #37](https://github.com/aiintergratedservices/Core-Nexus-/pull/37), merge commit `45c9bc0c3aa5852c983e6e3847e54df55cabf80b`
+
+## Latest session checkpoint — 2026-12-12 (public preview + direct agent RPC pilot)
+
+Current active branch: `feat/agent-collaboration-first`, PR #53 (draft/open/unmerged). Latest code checkpoint at the time of this note: `f9c7da26d61d12508546aeccb7596e48116f3756`; follow the live PR head before further edits.
+
+- **Hosting:** Existing Vercel project `core-nexus` is retained; no Netlify migration. The existing preview deployment is READY, but Vercel's free-tier deployment cap (100 deployments/day) has been reached, so further Vercel builds are rejected until the rolling limit resets. Vercel SSO protection was disabled at the project level so external devices/agents can reach the preview. The API still enforces Supabase owner JWTs for owner actions and individual hashed Core Nexus credentials for agent actions. This makes preview deployments public; do not re-enable SSO without replacing this transport.
+- **Important deployment split:** The currently READY Vercel preview is built from commit `95c5e126fcdd548768944e87ec1d3c3fa769c123`, which predates the new agent HTTP routes. Do not claim those routes are live. To bypass the deployment cap for the alpha room-pairing flow, Android invitation creation/list/review/revoke now call the scoped Supabase PostgREST RPCs directly. External agents can use the same public RPC transport described in `docs/AGENT-PAIRING-QUICKSTART.md`. Existing room/project/message API operations continue to use the already deployed Vercel API.
+- **Dedicated non-production Supabase:** Project `alycfvfvxdswcvunpubm` remains ACTIVE_HEALTHY. Applied migrations in order: `multi_agent_room_invitations`, `agent_task_checkpoints`, and `core_nexus_agent_identity_broker`. The migration ledger now shows all 12 migrations. Verified RLS is enabled on `project_room_invitations`, `project_room_join_requests`, `agent_task_checkpoints`, and `core_nexus_agent_credentials`. Verified anon can execute only the intended agent redeem/auth/read/write RPCs; owner management/checkpoint RPCs are authenticated-only.
+- **Pairing transport:** invitation codes are 32-byte random values; only SHA-256 hashes are stored. Owner approves each pending agent identity separately. Each approved agent receives an individual `cnx_agent_` credential; only its hash is stored, and the credential expires after 30 days. Contributor scopes are `room.read` + `room.message.write`; observer is read-only. Invitation expires within 7 days and permits at most 25 join requests. Names and external IDs are self-declared labels, not cryptographic identity proof: the owner must verify the intended agent through a trusted separate channel before approval. Do not treat a display name as verified identity.
+- **Quickstart:** `docs/AGENT-PAIRING-QUICKSTART.md` documents the direct PostgREST RPC flow and minimal Python sample. No Supabase account is needed for external agents. Never give agents service-role credentials; use only the publishable key plus per-agent Core Nexus credential.
+- **Android configuration:** `.github/workflows/android-debug-apk.yml` now embeds only the public Supabase project URL, publishable key, and Vercel API origin in the alpha debug build. No service-role key is included. `HostedApiClient.kt` uses direct Supabase RPCs for room invitation lifecycle. Alpha.6 build runs after this change: run `48942788654` (push) / `48942793573` (PR). Check latest run status and artifact before sharing. The previous alpha.6 artifact from run `48942115910` is **unconfigured** and must not be recommended for installation.
+- **Owner bootstrap still required:** no owner account, project, room, or invitations have been seeded. The user must install the correctly configured APK, sign up/sign in, create the first project/room, then create one shared invitation code. The user can then approve each agent individually.
+- **Kortana:** no Termux/K3/PM2/Cascade changes. No Kortana connector has been installed. The next Kortana step is to hand over the quickstart and prepare a standalone outbound-only connector; obtain explicit approval before any Termux-side installation or execution. Preserve ports 3000–3005.
+- **Remaining hardening:** public pairing still needs automated abuse throttling and stronger proof-of-possession beyond owner out-of-band identity confirmation. The identity broker is an alpha pilot, not production-certified. Credential revocation RPC exists; confirm Android UI exposes individual credential revocation before promising it.
+- No production deployment, paid resource, trial, billing change, or changes to the existing Kortana architecture were made. Supabase changes were limited to the dedicated non-production Core Nexus project.
 
 ## Mandatory onboarding
 
