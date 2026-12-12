@@ -82,12 +82,69 @@ private fun saveTheme(context: Context, theme: NexusTheme) {
 }
 
 private fun themeColors(theme: NexusTheme): ColorScheme = when (theme) {
-    NexusTheme.BLUE_MARBLE -> lightColorScheme(primary = Color(0xFF1766A5), background = Ice, surface = Color.White)
+    NexusTheme.BLUE_MARBLE -> darkColorScheme(primary = Color(0xFF9CCBFF), background = Color(0xFF061A42), surface = Color(0xFF0D2B61))
     NexusTheme.LIGHT -> lightColorScheme(primary = Color(0xFF374151), background = Color(0xFFF7F7F8), surface = Color.White)
     NexusTheme.RED_MARBLE -> darkColorScheme(primary = Color(0xFFFF6666), background = Color(0xFF160E14), surface = Color(0xFF251820))
     NexusTheme.MIDNIGHT -> darkColorScheme(primary = Color(0xFF8AB4FF), background = Color(0xFF0B0F1A), surface = Color(0xFF162036))
     NexusTheme.FOREST -> darkColorScheme(primary = Color(0xFF7BD389), background = Color(0xFF0E1A12), surface = Color(0xFF17291D))
     NexusTheme.PURPLE_DREAM -> darkColorScheme(primary = Color(0xFFC39BFF), background = Color(0xFF150F22), surface = Color(0xFF221833))
+}
+
+@Composable
+private fun MarbleBackdrop(theme: NexusTheme, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val blue = theme == NexusTheme.BLUE_MARBLE
+        val base = if (blue) {
+            listOf(Color(0xFF06183D), Color(0xFF0A3478), Color(0xFF124A9B), Color(0xFF06183D))
+        } else if (theme == NexusTheme.RED_MARBLE) {
+            listOf(Color(0xFF08090D), Color(0xFF190B12), Color(0xFF260D17), Color(0xFF08090D))
+        } else {
+            listOf(Color(0xFF101827), Color(0xFF202B3B), Color(0xFF101827))
+        }
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = base,
+                start = Offset(0f, 0f),
+                end = Offset(size.width, size.height)
+            )
+        )
+        val vein = if (blue) Color(0xFFEAF5FF) else Color(0xFFB71935)
+        val highlight = if (blue) Color(0xFF8ABEFF) else Color(0xFFFF5267)
+        val mainAlpha = if (blue) 0.16f else 0.34f
+        val thin = if (blue) 1.15.dp.toPx() else 1.8.dp.toPx()
+        val glow = if (blue) 3.5.dp.toPx() else 4.5.dp.toPx()
+
+        fun drawVein(points: List<Offset>, color: Color, width: Float, alpha: Float) {
+            if (points.size != 4) return
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(points[0].x * size.width, points[0].y * size.height)
+                cubicTo(
+                    points[1].x * size.width, points[1].y * size.height,
+                    points[2].x * size.width, points[2].y * size.height,
+                    points[3].x * size.width, points[3].y * size.height
+                )
+            }
+            drawPath(
+                path = path,
+                color = color.copy(alpha = alpha * 0.42f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = glow, cap = StrokeCap.Round)
+            )
+            drawPath(
+                path = path,
+                color = color.copy(alpha = alpha),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = width, cap = StrokeCap.Round)
+            )
+        }
+
+        // Sparse, irregular mineral seams: blue stays dominant with restrained pale
+        // veining; the alternate finish uses stronger crimson fractures over black.
+        drawVein(listOf(Offset(-0.08f, 0.19f), Offset(0.22f, 0.12f), Offset(0.31f, 0.36f), Offset(0.58f, 0.29f)), vein, thin, mainAlpha)
+        drawVein(listOf(Offset(0.48f, -0.06f), Offset(0.43f, 0.19f), Offset(0.72f, 0.25f), Offset(1.08f, 0.43f)), highlight, thin, mainAlpha * 0.78f)
+        drawVein(listOf(Offset(-0.04f, 0.72f), Offset(0.19f, 0.59f), Offset(0.33f, 0.86f), Offset(0.63f, 1.08f)), vein, thin, mainAlpha * 0.72f)
+        drawVein(listOf(Offset(0.68f, 0.55f), Offset(0.79f, 0.43f), Offset(0.83f, 0.69f), Offset(1.08f, 0.77f)), highlight, thin, mainAlpha * 0.9f)
+        drawVein(listOf(Offset(0.12f, 1.08f), Offset(0.31f, 0.82f), Offset(0.44f, 0.91f), Offset(0.55f, 1.08f)), vein, thin * 0.72f, mainAlpha * 0.5f)
+        drawVein(listOf(Offset(0.92f, -0.08f), Offset(0.79f, 0.08f), Offset(0.93f, 0.17f), Offset(1.08f, 0.22f)), vein, thin * 0.7f, mainAlpha * 0.55f)
+    }
 }
 
 @Composable
@@ -101,7 +158,6 @@ private fun NexusApp() {
     var synthesis by rememberSaveable { mutableStateOf(false) }
     var dubbing by rememberSaveable { mutableStateOf(false) }
     val runtime = remember(context) { RoomRuntime(context) }
-    val dark = theme.isDark
     val scheme = themeColors(theme)
     MaterialTheme(colorScheme = scheme) {
         Scaffold(
@@ -132,11 +188,8 @@ private fun NexusApp() {
                 }
             }
         ) { padding ->
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(scheme.background, if (dark) scheme.surface else Color(0xFFD3E8FF)))
-                ).padding(padding)
-            ) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                MarbleBackdrop(theme, Modifier.matchParentSize())
                 when (page) {
                     Page.HOME -> HomeScreen(onOpen = { page = it })
                     Page.ROOM -> CollectiveScreen(runtime)
