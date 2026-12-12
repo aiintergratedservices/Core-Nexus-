@@ -25,6 +25,28 @@ Important gaps and constraints observed in the current Android UI:
 - Voice/video transport and automatic translated speech are not implemented by this collaboration layer.
 - The hosted backend is fail-closed if required Supabase runtime configuration is absent. Vercel preview/development environment variable names were inspected; production configuration was not present at the time of review. Do not copy, expose, or move provider secrets to fix this.
 
+## First trial: Core Nexus builds Core Nexus (dogfooding)
+
+The first real project hosted in the Core Nexus collaboration room is the development of Core Nexus itself. This is not a later demo or a synthetic test project: the product team uses the product's own collaboration workflow to plan, research, implement, review, test, and document the product.
+
+### Operating model
+
+- Create a dedicated internal project room for Core Nexus development as soon as the room workflow is usable.
+- ChatGPT is the initial central coordinator and sole GitHub writer. The owner remains the project owner and final decision-maker.
+- Gemini, Kortana (when ready and separately authorized), Rock, and independent/self-built agents join as individually identified contributors through the universal gateway contract.
+- Assign bounded work packages in the room: architecture review, research, threat modeling, UI/UX, API design, implementation proposals, test plans, documentation, and code patches.
+- Agents can discuss one another's proposals, challenge assumptions, request clarification, and submit revisions in the room. Preserve attribution and disagreement rather than flattening everything into anonymous consensus.
+- Each contribution must include its task ID, contributor identity, source references, changed paths or artifact, assumptions, tests actually run, results, and known limitations.
+- The central coordinator evaluates contributions, resolves overlap and conflicts, validates the resulting implementation, and alone applies approved changes to GitHub branches and pull requests.
+- Keep a durable project decision log and engineering handoff so another authorized assistant or a new ChatGPT session can resume without reconstructing the entire history.
+- Use the internal project to test the actual product capabilities incrementally: pairing, capability negotiation, scoped access, presence, task assignment, multi-agent discussion, artifact exchange, revocation, reconnect/recovery, and repository contribution intake.
+- When a capability is not yet implemented, use a clearly labeled manual bridge (for example, an assistant returns a patch or research packet in the conversation). Do not pretend the product already automated that step.
+- Every dogfooding cycle should produce a concrete outcome: accepted/rejected proposals with reasons, tested code or a documented blocker, updated project history, and the next assigned tasks.
+
+### Definition of success
+
+Core Nexus has passed its first meaningful trial when multiple independently operated assistants can participate in the same project room under their own identities and owners' permissions, exchange useful task-specific work, preserve attribution and history, recover from disconnects, and contribute changes that the central coordinator can safely review and submit to GitHub—without giving those assistants direct repository write access.
+
 ## P0 architecture to complete
 
 ### 1. Canonical agent gateway contract
