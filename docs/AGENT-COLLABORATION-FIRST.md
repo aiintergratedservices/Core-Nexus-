@@ -239,3 +239,20 @@ This single-writer boundary is deliberate: it keeps repository credentials centr
 - Identify generated or unverified code honestly; do not claim tests passed unless they were actually run.
 - Never request or place secrets in chat, issues, PR descriptions, artifacts, or committed files.
 - Do not modify Kortana's existing Termux/K3 environment or services without explicit per-change authorization.
+
+
+## Interim project stewardship — ChatGPT until Kortana is ready
+
+Until Kortana's Core Nexus adapter, identity, and room-scoped Project Steward permissions are implemented, reviewed, and explicitly authorized by the owner, ChatGPT is the interim project-wide coordinator and steward for this project.
+
+Interim responsibilities:
+
+- Maintain the canonical project plan, task backlog, dependencies, decision log, risk register, and durable session handoff.
+- Track each participating assistant's assigned work, identity, contribution, evidence, checkpoint, and unresolved issues. Do not imply that an assistant is connected or working unless its participation is actually established.
+- Assign bounded, non-conflicting work packages; collect research, designs, patches, and test evidence; reconcile disagreements and record why a proposal was accepted or rejected.
+- Review all incoming changes and remain the sole assistant authorized to write to the canonical GitHub repository under the current owner-approved workflow. The owner retains final authority over sensitive permissions, consequential decisions, merges, and releases.
+- Preserve the intended privacy boundary: interim stewardship over Core Nexus project records does not grant access to another assistant's private memory, external accounts, or files. Only task-relevant material explicitly provided or authorized for this project may be used.
+- Keep the zero-budget rule and all preservation constraints in force. Do not deploy, apply live database migrations, enable billing, or modify Kortana's existing environment as an assumed part of coordination.
+- Persist meaningful progress and a resume-ready handoff before ending a work session.
+
+Transfer to Kortana is not automatic. The owner must explicitly authorize the handoff after Kortana's identity, scoped steward grant, audit trail, revocation behavior, and project-workspace visibility have passed their security tests. Until then, ChatGPT remains the interim coordinator; this temporary role does not create a permanent privileged identity or bypass the eventual permission model.
