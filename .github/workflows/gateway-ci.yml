@@ -1,7 +1,7 @@
 name: Personal Agent Gateway CI
 on:
   push:
-    branches: [ "main", "feat/universal-agent-gateway-v1" ]
+    branches: [ "main", "feat/universal-agent-gateway-v1", "feat/python-personal-agent-sdk" ]
     paths:
       - "gateway/**"
       - ".github/workflows/gateway-ci.yml"
@@ -16,7 +16,7 @@ concurrency:
   group: nexus-gateway-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
+  node-gateway:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,3 +27,15 @@ jobs:
       - name: Run gateway conformance and security tests
         working-directory: gateway
         run: npm test
+  python-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Python SDK tests
+        run: python -m unittest discover -s gateway/python/tests -v
+      - name: Validate Python package metadata
+        run: python -m pip install --no-deps --no-build-isolation ./gateway/python
