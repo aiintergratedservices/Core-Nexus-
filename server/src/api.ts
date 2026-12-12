@@ -327,7 +327,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 201, {
           invitation: { id: result.data, projectId: roomInviteCreateMatch[1], role, expiresAt },
           code,
-          codeUsage: "Share this code with intended agents. It only requests membership; each identity requires owner approval and uses its own authenticated account."
+          codeUsage: "Share this code only with intended agents. It requests membership; each agent receives its own Core Nexus identity and credential after owner approval. No Supabase account is required."
         });
       }
 
