@@ -134,6 +134,8 @@ fun HostedCollaborationScreen() {
     var inviteProjectId by rememberSaveable { mutableStateOf("") }
     var roomInviteRole by rememberSaveable { mutableStateOf("contributor") }
     var roomInviteCode by remember { mutableStateOf("") }
+    var roomInviteId by remember { mutableStateOf("") }
+    var roomInviteProjectId by remember { mutableStateOf("") }
     var roomJoinCode by remember { mutableStateOf("") }
     var joinAgentDisplayName by rememberSaveable { mutableStateOf("") }
     var joinAgentExternalId by rememberSaveable { mutableStateOf("") }
@@ -469,6 +471,8 @@ fun HostedCollaborationScreen() {
                                         try {
                                             val created = api.createRoomInvitation(inviteProjectId, roomInviteRole)
                                             roomInviteCode = created.code
+                                            roomInviteId = created.id
+                                            roomInviteProjectId = created.projectId
                                             status = "Invitation created. Copy and share the code with intended agent owners."
                                         } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create room invitation." }
                                         finally { busy = false }
@@ -488,6 +492,22 @@ fun HostedCollaborationScreen() {
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Copy invitation code") }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                api.revokeRoomInvitation(roomInviteProjectId, roomInviteId)
+                                                roomInviteCode = ""
+                                                roomInviteId = ""
+                                                status = "Invitation revoked. Existing project members remain unaffected."
+                                            } catch (e: Exception) { error = e.message?.take(240) ?: "Could not revoke invitation." }
+                                            finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy && roomInviteId.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Revoke invitation code") }
                             }
                         }
                     }
