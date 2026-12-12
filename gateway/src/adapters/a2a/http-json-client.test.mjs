@@ -83,7 +83,7 @@ test("gets and cancels tasks through the A2A REST binding", async () => {
 
 test("rejects insecure, private, cross-origin, unsupported, and unverified signed cards", async () => {
   assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "http://agent.example.test/a2a" } }), /HTTPS/);
-  assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://127.0.0.1/a2a" } }), /Private IP/);
+  assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://127.0.0.1/a2a" } }), /Private IP/);\n  assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://[::ffff:7f00:1]/a2a" } }), /Private IPv6/);\n  assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://agent.example.test/a2a?token=secret" } }), /query parameters/);
   const fetchImpl = async () => jsonResponse(card);
   const crossOriginCard = { ...card, supportedInterfaces: [{ ...card.supportedInterfaces[0], url: "https://other.example.test/a2a" }] };
   await assert.rejects(A2AHttpJsonClient.discover("https://agent.example.test/.well-known/agent-card.json", {
@@ -134,4 +134,20 @@ test("allows explicit loopback HTTP development only when opted in", async () =>
     fetchImpl: async () => jsonResponse(localCard)
   });
   assert.ok(client instanceof A2AHttpJsonClient);
+});
+
+test("bounds Agent Card discovery timeout and response size", async () => {
+  await assert.rejects(A2AHttpJsonClient.discover("https://agent.example.test/.well-known/agent-card.json", {
+    timeoutMs: 99,
+    fetchImpl: async () => jsonResponse(card)
+  }), /timeoutMs/);
+  await assert.rejects(A2AHttpJsonClient.discover("https://agent.example.test/.well-known/agent-card.json", {
+    maxCardBytes: 512,
+    fetchImpl: async () => jsonResponse(card)
+  }), /maxCardBytes/);
+  const largeCard = { ...card, description: "x".repeat(2048) };
+  await assert.rejects(A2AHttpJsonClient.discover("https://agent.example.test/.well-known/agent-card.json", {
+    maxCardBytes: 1024,
+    fetchImpl: async () => jsonResponse(largeCard)
+  }), /size limit/);
 });
