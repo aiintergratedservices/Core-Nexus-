@@ -34,9 +34,11 @@ function safeRemoteUrl(value, { allowLoopbackHttp = false } = {}) {
   return url;
 }
 
+function responseTooLarge() { return Object.assign(new Error("A2A response exceeds the configured size limit"), { code: "A2A_RESPONSE_TOO_LARGE" }); }
+
 async function readBoundedJson(response, maxBytes) {
   const declared = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) throw new Error("A2A response exceeds the configured size limit");
+  if (Number.isFinite(declared) && declared > maxBytes) throw responseTooLarge();
   if (!response.body?.getReader) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > maxBytes) throw new Error("A2A response exceeds the configured size limit");
@@ -119,7 +121,9 @@ export class A2AHttpJsonClient {
     allowLoopbackHttp = false
   }) {
     this.agentCard = validateAgentCard(agentCard);
-    this.interface = selectedInterface ?? chooseHttpJsonInterface(agentCard);
+    const selected = selectedInterface ?? chooseHttpJsonInterface(agentCard, { allowLoopbackHttp });
+    if (selected.protocolBinding !== "HTTP+JSON" || selected.protocolVersion !== A2A_VERSION) throw new Error("Only A2A 1.0 HTTP+JSON interfaces are supported by this client");
+    this.interface = { ...selected, url: safeRemoteUrl(selected.url, { allowLoopbackHttp }).toString() };
     this.baseUrl = safeRemoteUrl(this.interface.url, { allowLoopbackHttp });
     this.authorization = validateAuthorization(authorization);
     this.fetchImpl = fetchImpl;
