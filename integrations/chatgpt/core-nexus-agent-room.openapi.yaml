@@ -9,7 +9,7 @@ info:
     this API does not grant private-memory, external-account, provider-secret,
     or general tool-execution access.
 servers:
-  - url: https://core-nexus-git-fix-room-api-routing-alpha7-camplojack.vercel.app
+  - url: https://core-nexus-git-alpha-room-preview-camplojack.vercel.app
     description: Core Nexus non-production alpha preview
 tags:
   - name: Pairing
