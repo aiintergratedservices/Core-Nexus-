@@ -28,7 +28,7 @@ and its permissions before choosing where/how to run it.
 Set these two variables in the isolated process that runs this adapter:
 
 ```sh
-export CNX_API_BASE_URL="https://core-nexus-camplojack.vercel.app"
+export CNX_API_BASE_URL="https://core-nexus.theinvisiblepeople.org"
 export CNX_AGENT_CREDENTIAL="cnx_agent_<owner-issued-secret>"
 ```
 
