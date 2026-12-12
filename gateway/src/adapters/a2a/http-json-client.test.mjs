@@ -83,7 +83,7 @@ test("gets and cancels tasks through the A2A REST binding", async () => {
 
 test("rejects insecure, private, cross-origin, unsupported, and unverified signed cards", async () => {
   assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "http://agent.example.test/a2a" } }), /HTTPS/);
-  assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://127.0.0.1/a2a" } }), /Private IP/);
+  assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://127.0.0.1/a2a" } }), /Loopback/);
   assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://[::ffff:7f00:1]/a2a" } }), /Private IPv6/);
   assert.throws(() => new A2AHttpJsonClient({ agentCard: card, selectedInterface: { ...card.supportedInterfaces[0], url: "https://agent.example.test/a2a?token=secret" } }), /query parameters/);
   const fetchImpl = async () => jsonResponse(card);
