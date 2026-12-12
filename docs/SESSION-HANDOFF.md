@@ -4,7 +4,7 @@
 
 This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.
 
-- **Current main:** `72a083b023e5fa54a20295531790a6112079f4ea`.
+- **Main before this handoff update:** `72a083b023e5fa54a20295531790a6112079f4ea`.
 - **Merged PR #58:** Nested API routing dispatcher and rewrite; regression tests; Android `6.0.0-alpha.7` (versionCode 68); blue/pale-vein and black/crimson marble backgrounds; alpha 7 artifact naming; updated app/adapter/quickstart API origin; refreshed roadmap and handoff.
 - **Merged PR #57:** ChatGPT Action OpenAPI contract and assistant onboarding guide.
 - **Merged PR #56:** CI coverage for the isolated Kortana room adapter.
