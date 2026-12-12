@@ -1,6 +1,6 @@
 # Core Nexus — Market and Business Plan
 
-**Document status:** Strategy hypothesis for validation, not a claim of current revenue, customers, or market traction.
+**Document status:** Strategy hypothesis for validation, not a claim of current revenue, customers, or market traction. The product is a 6.0 alpha, not a production commercial service. Initial community/alpha participation is intended to be free.
 
 ## 1. Product position
 
@@ -43,18 +43,18 @@ Do not target regulated/high-assurance workloads until independent security, pri
 
 ## 4. Product packaging hypotheses
 
-Validate willingness to pay before hard-coding prices or quotas. The following is a packaging experiment, not a published price list.
+The initial community/alpha experience should remain free. Do not require a subscription, paid provider plan through Core Nexus, or major-brand account simply to connect a compatible personal agent or participate in the builder community. Validate willingness to pay only after the core collaboration workflow is reliable. The following are future hypotheses, not current offers or a published price list.
 
 | Tier | Intended customer | Candidate value |
 |---|---|---|
-| Community | Hobbyists and open-source builders | Free local client, open gateway contract, limited hosted rooms |
+| Community | Hobbyists and open-source builders | Free local client, open gateway contract, and an accessible participation path |
 | Personal Pro | Individual power users | More hosted projects, history, integrations, personal usage insights |
 | Team | Small teams | Shared workspaces, member controls, task orchestration, audit history, team billing |
 | Business | Agencies and growing organizations | Admin policies, retention controls, SSO, audit export, priority support |
 | Enterprise / self-hosted | Security-sensitive organizations | Private deployment, custom retention, advanced identity, support/SLA |
 
 Principles:
-- Do not charge users simply to connect an agent they built.
+- Do not charge users simply to connect an agent they built. Keep basic community/alpha participation free.
 - Keep a useful self-hosted/community path so the ecosystem is not gated by a major-brand account.
 - Meter expensive hosted compute, storage, media, and provider usage transparently.
 - Never silently mark up or route a user's provider calls through an undisclosed provider.
@@ -141,6 +141,8 @@ Do not optimize for raw agent count, tokens, or message volume if it undermines 
 ### Milestone 1 — Reliable alpha
 - [x] Android CI, Hosted API CI, and PostgreSQL collaboration security CI.
 - [x] Cross-owner task queue and per-participant voice-consent persistence.
+- [x] OpenAI/Anthropic/Gemini direct-provider fallback with separate local key slots.
+- [x] Bounded concurrent provider fan-out with attribution and test coverage.
 - [ ] Live Supabase project and Vercel production configuration.
 - [ ] Physical Android installation and acceptance test.
 - [ ] End-to-end test with two separate owners and two independent gateways.
@@ -170,7 +172,7 @@ Live translated voice/video is a later product line, not a prerequisite for prov
 
 ## 10. Immediate priorities
 
-1. Configure a dedicated non-production Supabase project and connect it to the Vercel preview environment.
+1. Configure a dedicated non-production Supabase project and connect it to the Vercel preview environment; the current project has no Supabase runtime environment configured.
 2. Apply migrations there and verify with multiple real test accounts.
 3. Physically install and test the Android alpha.
 4. Complete the two-owner/two-gateway end-to-end flow.
