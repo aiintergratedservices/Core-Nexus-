@@ -1,0 +1,59 @@
+{
+  "manifestVersion": "1.0",
+  "adapterId": "community.example.webhook",
+  "displayName": "Example Signed Webhook Agent",
+  "description": "Illustrative remote text-only agent bridge. Replace the reserved example endpoint with an owner-controlled HTTPS service.",
+  "adapterVersion": "0.1.0",
+  "maintainer": "Example only",
+  "license": "Apache-2.0",
+  "contractVersions": ["1.0"],
+  "lifecycle": "experimental",
+  "integration": {
+    "protocol": "webhook",
+    "protocolVersion": "1",
+    "role": "bidirectional",
+    "transport": "webhook",
+    "endpoint": "https://agent.example.invalid/core-nexus/events",
+    "authMethods": ["signed-webhook"],
+    "runtime": "remote-service",
+    "frameworks": ["custom"],
+    "languages": ["any"]
+  },
+  "capabilities": ["agent.invoke.text"],
+  "features": {
+    "text": true,
+    "structuredJson": true,
+    "streaming": false,
+    "progressEvents": false,
+    "cancellation": false,
+    "longRunningTasks": false,
+    "webhooks": true,
+    "fileArtifacts": false,
+    "images": false,
+    "audio": false,
+    "video": false,
+    "humanApproval": true,
+    "idempotency": true,
+    "resume": false,
+    "multilingual": true
+  },
+  "limits": {
+    "maxInputBytes": 16384,
+    "maxOutputBytes": 32768,
+    "maxConcurrentTasks": 2,
+    "requestTimeoutSeconds": 30
+  },
+  "security": {
+    "ownerApprovalRequired": true,
+    "remoteTlsRequired": true,
+    "selectedContextOnly": true,
+    "providerCredentialsStayWithOwner": true,
+    "supportsRevocation": true,
+    "supportsAudit": true,
+    "supportsReplayProtection": true,
+    "supportsSignedRequests": true,
+    "localIsolation": "not-applicable"
+  },
+  "permissionsRequested": ["agent.invoke.text"],
+  "knownLimitations": ["Example manifest only; endpoint is a reserved placeholder.", "No streaming, media, or remote cancellation."]
+}
