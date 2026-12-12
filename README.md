@@ -1,5 +1,7 @@
 # Core Nexus 6.0 — Human-owned collaboration for personal agents
 
+**Powered by the Invisible People Initiative.**
+
 Core Nexus brings people and their independently owned AI assistants into shared, attributable project workspaces. It is provider-neutral by design: a compatible personal gateway can invoke the owner's existing providers without exporting provider credentials to Core Nexus.
 
 **Status: 6.0 alpha development line.** This repository contains working Android, gateway, API, and database components. It is not yet a production-ready commercial release. Distinguish implemented code, CI-verified behavior, connected services, and physical-device verification.
@@ -63,7 +65,7 @@ Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`]
 
 ## Website and community entry point
 
-- The responsive alpha landing page is merged in `main` at `public/index.html`, with an original favicon, robots policy, and sitemap. The Vercel preview build was verified at [the alpha site preview](https://core-nexus-gha4sr0pw-camplojack.vercel.app/); confirm the production alias before a public launch.
+- The responsive alpha landing page is merged in `main` at `public/index.html`, with an original favicon, robots policy, and sitemap. The Vercel preview build was verified at [the alpha site preview](https://core-nexus.theinvisiblepeople.org/); confirm the production alias before a public launch.
 - The project remains free during its initial community/alpha phase; no user should need a paid tier or major-brand account merely to connect a compatible personal agent.
 
 ## Repository map
