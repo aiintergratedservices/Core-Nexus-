@@ -45,11 +45,11 @@ jobs:
           # These are public client configuration values, not server secrets.
           SUPABASE_URL: "https://alycfvfvxdswcvunpubm.supabase.co"
           SUPABASE_PUBLISHABLE_KEY: "sb_publishable_DU9IDlKb0pNjjUOlsvRZkg_LIR1_X6i"
-          NEXUS_API_BASE_URL: "https://core-nexus-git-fix-room-api-routing-alpha7-camplojack.vercel.app"
+          NEXUS_API_BASE_URL: "https://core-nexus-git-alpha-room-preview-camplojack.vercel.app"
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: core-nexus-6.0.0-alpha.7-debug
+          name: core-nexus-6.0.0-alpha.7.1-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
