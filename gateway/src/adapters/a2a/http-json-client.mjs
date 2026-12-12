@@ -12,12 +12,14 @@ function safeRemoteUrl(value, { allowLoopbackHttp = false } = {}) {
   try { url = new URL(value); } catch { throw new TypeError("A valid absolute A2A URL is required"); }
   if (url.username || url.password) throw new Error("A2A URLs must not contain embedded credentials");
   const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-  const loopback = host === "localhost" || host === "::1" || host === "127.0.0.1" || host === "::ffff:127.0.0.1";
-  if (url.protocol !== "https:" && !(allowLoopbackHttp && loopback && url.protocol === "http:")) {
+  const loopback = host === "localhost" || host === "::1" || host === "127.0.0.1";
+  const loopbackDev = allowLoopbackHttp && loopback && url.protocol === "http:";
+  if (loopback && !loopbackDev) throw new Error("Loopback A2A endpoints are allowed only with explicit HTTP development mode");
+  if (url.protocol !== "https:" && !loopbackDev) {
     throw new Error("A2A remote connections require HTTPS; HTTP is allowed only for explicitly enabled loopback development");
   }
   if (host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal")) {
-    if (!(allowLoopbackHttp && loopback)) throw new Error("Local hostnames are not allowed for remote A2A connections");
+    if (!loopbackDev) throw new Error("Local hostnames are not allowed for remote A2A connections");
   }
   const family = isIP(host);
   if (family === 4) {
@@ -25,10 +27,10 @@ function safeRemoteUrl(value, { allowLoopbackHttp = false } = {}) {
     const privateAddress = a === 0 || a === 10 || a === 127 ||
       (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-    if (privateAddress && !(allowLoopbackHttp && loopback)) throw new Error("Private IP literals are not allowed for remote A2A connections");
+    if (privateAddress && !loopbackDev) throw new Error("Private IP literals are not allowed for remote A2A connections");
   }
   if (family === 6 && (host === "::" || host === "::1" || host.startsWith("::ffff:") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb"))) {
-    if (!(allowLoopbackHttp && loopback)) throw new Error("Private IPv6 literals are not allowed for remote A2A connections");
+    if (!loopbackDev) throw new Error("Private IPv6 literals are not allowed for remote A2A connections");
   }
   url.hash = "";
   return url;
