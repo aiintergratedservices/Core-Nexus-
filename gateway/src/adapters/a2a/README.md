@@ -25,8 +25,9 @@ import {
 const cardUrl = getA2AAgentCardUrl("https://your-agent.example");
 
 const client = await A2AHttpJsonClient.discover(cardUrl, {
-  // Obtain this short-lived value through the owner's approved auth flow.
-  // Keep it in secure local storage; never commit or log it.
+  // Return the complete header value (for example, "Bearer <token>")
+  // from the owner's approved auth flow. Keep it in secure local storage;
+  // never commit or log it.
   authorization: await ownerCredentialStore.getA2ABearerValue()
 });
 
