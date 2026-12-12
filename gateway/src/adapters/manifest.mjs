@@ -98,7 +98,7 @@ export function validateAdapterManifest(manifest, schema) {
   validateNode(manifest, schema, "$", errors);
   if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
     const integration = manifest.integration ?? {};
-    if (integration.runtime === "remote-service") {
+    if (integration.runtime === "remote-service" || integration.runtime === "managed-connector") {
       if (typeof integration.endpoint !== "string") errors.push("$.integration.endpoint: required for remote services");
       else {
         try {

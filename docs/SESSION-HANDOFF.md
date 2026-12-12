@@ -3,7 +3,7 @@
 **Last reconciled:** 2026-12-12 UTC  
 **Repository:** https://github.com/aiintergratedservices/Core-Nexus-  
 **Default branch:** `main`  
-**Main HEAD at checkpoint:** `6cf7dbfbd5c7ae0def6d9c423e535d8031722e3f`  
+**Main HEAD at checkpoint:** `ed48f885c560fe8e396d9c423e535d8031722e3f`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
 **Android version:** `6.0.0-alpha.5`  
@@ -30,7 +30,7 @@ Universal interoperability expansion (active work):
 - Python SDK PR #39 merged to main as `962c86ca42e19e9f3f9f6f80cb8d2a226f0ca395`: https://github.com/aiintergratedservices/Core-Nexus-/pull/39. Branch `feat/python-personal-agent-sdk` adds a standard-library Python client, package metadata, docs, local mock tests, and extends gateway CI. The first CI run failed because the package was not installed before tests; workflow order was corrected. Gateway CI run #117 (`48914659351`) passed Node gateway conformance/security tests, Python SDK tests, and Python package installation. CodeQL run #57 (`48914659355`) passed both Java/Kotlin and JavaScript/TypeScript analysis. The SDK remains alpha and is not independently security audited. Vercel deployment status remains a separate build-rate-limit issue; do not conflate it with code tests.
 - Python SDK currently targets the existing Core Nexus Gateway Contract v1 only; it is not yet an A2A or MCP adapter. Adapter manifest PR #42 merged to main as `6cf7dbfbd5c7ae0def6d9c423e535d8031722e3f`: https://github.com/aiintergratedservices/Core-Nexus-/pull/42. Gateway CI run #118 (`48914886947`) and CodeQL run #62 (`48914887000`) both passed. It adds the JSON Schema 2020-12 manifest, webhook/manual-relay examples, protocol-neutral conformance fixtures, and baseline Node tests. PR #43 merged README/handoff links to the Python SDK and adapter docs as `84a113a5f64dd9fd0fa7b9d0f1f3f89e505bb2a5`; PR #44 and #45 reconciled the handoff.
 - Standards research updated the interoperability architecture to current official baselines: A2A 1.0.0 (Agent Card at `/.well-known/agent-card.json`, version negotiation, HTTP+JSON/JSON-RPC/gRPC bindings) and MCP 2026-07-28 (stateless HTTP, no legacy initialize/session dependency, `Mcp-Method`/`Mcp-Name`, Tasks extension, updated auth). Official references are linked in `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md`. Older versions require explicit adapters and must not be silently treated as current.
-- Open PR #46: https://github.com/aiintergratedservices/Core-Nexus-/pull/46. It adds a dependency-free manifest validator for the keywords used by our schema, fail-closed capability/feature negotiation, endpoint safety checks, a local validation CLI, and negative/positive tests. Gateway CI run `48916901495` has passed the Node gateway tests and Python SDK tests. CodeQL run `48916901702` has JavaScript/TypeScript analysis passed; Java/Kotlin Android build analysis is still in progress at this checkpoint. Do not merge until CodeQL completes successfully. The validator does not execute third-party code, fetch remote manifests, or persist a registry; outbound DNS/IP pinning is still required at any future network execution boundary.
+- Open PR #46: https://github.com/aiintergratedservices/Core-Nexus-/pull/46. It adds a dependency-free manifest validator for the keywords used by our schema, fail-closed capability/feature negotiation, endpoint safety checks, a local validation CLI, and negative/positive tests. Gateway CI run `48916901495` has passed the Node gateway tests and Python SDK tests. CodeQL run `48916901702` passed both JavaScript/TypeScript and Java/Kotlin analysis. Do not merge until CodeQL completes successfully. The validator does not execute third-party code, fetch remote manifests, or persist a registry; outbound DNS/IP pinning is still required at any future network execution boundary.
 - User explicitly requests the broadest practical compatibility: agents should participate regardless of how they are built or which system they use. Honor this by supporting standards and transports, framework adapters, custom adapters, generic bridge paths, and a manual owner-relay path. Be honest that a closed assistant with no supported interface cannot be autonomously connected.
 
 
@@ -52,6 +52,16 @@ Created and merged the cross-assistant continuity system via PR #37:
 - PR #37 is merged; these instructions are now present on `main`.
 
 No application code, database, migration, environment variable, secret, deployment configuration, production alias, or Kortana service was changed during this continuity-docs task.
+
+
+
+A2A adapter implementation (active branch):
+- A2A client PR #47 is open: https://github.com/aiintergratedservices/Core-Nexus-/pull/47. Branch `feat/a2a-http-json-client-main`, latest head `01de7d0a7842c1288dde4b7220e28ecfd6adf41d`, based on merged main baseline `ed48f885c560fe8e396d9c423e535d8031722e3f`.
+- Adds outbound A2A 1.0 HTTP+JSON: Agent Card discovery, preference-ordered interface selection, version/tenant headers, text `message:send`, task lookup/cancellation, explicit owner-provided Authorization value, signature-verifier hook, explicit cross-origin opt-in, HTTPS/loopback rules, redirect rejection, bounded response/discovery sizes, timeouts, cancellation, and strict query/private-address checks.
+- Adds A2A adapter manifest, conformance cases, usage/security docs, and mock-based tests. Gateway CI run #132 (`48917704559`) passed Node gateway/adapter tests and Python SDK tests. CodeQL run #82 (`48917704616`) passed JavaScript/TypeScript and Java/Kotlin analysis. An earlier test run caught a direct-constructor query-parameter validation gap; this was fixed and the latest complete run is green.
+- Limitations remain explicit: A2A JSON-RPC/gRPC, streaming, files/media, push notifications, OAuth token acquisition, inbound A2A server, automatic registry, and DNS pinning/egress enforcement are not implemented. DNS rebinding/private resolution must be blocked by deployment outbound network policy. This adapter is experimental and not conformance-certified.
+- Current official standards baseline: A2A 1.0.0 and MCP 2026-07-28; see linked references in `docs/UNIVERSAL-AGENT-INTEROPERABILITY.md`.
+- Next: merge PR #47 after reviewing latest PR state; then implement MCP using the official TypeScript SDK v2 (`@modelcontextprotocol/client` 2.5.0, verified in its official package manifest), with explicit `versionNegotiation: { mode: 'auto' }` or pinned modern mode and legacy support kept distinct.
 
 ## Merged implementation baseline
 
