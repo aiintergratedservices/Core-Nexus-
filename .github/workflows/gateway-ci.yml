@@ -38,4 +38,4 @@ jobs:
       - name: Run Python SDK tests
         run: python -m unittest discover -s gateway/python/tests -v
       - name: Validate Python package metadata
-        run: python -m pip install --no-deps --no-build-isolation ./gateway/python
+        run: python -m pip install --no-deps ./gateway/python
