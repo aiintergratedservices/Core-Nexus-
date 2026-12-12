@@ -3,12 +3,12 @@
 **Last reconciled:** 2026-12-12 UTC  
 **Repository:** https://github.com/aiintergratedservices/Core-Nexus-  
 **Default branch:** `main`  
-**Main HEAD at checkpoint:** `494fa8b2a8483000b74b947e2423496099ba76fa`  
+**Main HEAD at checkpoint:** `45c9bc0c3aa5852c983e6e3847e54df55cabf80b`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
 **Android version:** `6.0.0-alpha.5`  
 **Android versionCode:** `66`  
-**Continuity docs branch:** `docs/assistant-continuity-system` (PR pending)
+**Continuity system:** merged via [PR #37](https://github.com/aiintergratedservices/Core-Nexus-/pull/37), merge commit `45c9bc0c3aa5852c983e6e3847e54df55cabf80b`
 
 ## Mandatory onboarding
 
@@ -25,11 +25,12 @@ Chat summaries are not the source of truth. Recheck GitHub main, open PRs, CI, V
 
 ## Latest session checkpoint — 2026-12-12
 
-Created a cross-assistant continuity system on branch `docs/assistant-continuity-system`:
+Created and merged the cross-assistant continuity system via PR #37:
 - `AGENTS.md`: mandatory instructions for every AI/human contributor.
 - `docs/PROJECT-OPERATING-MODE.md`: product invariants, architecture boundaries, priorities, service/deployment policy, and closeout checklist.
 - `docs/AI-ASSISTANT-ONBOARDING.md`: fast onboarding for new chats and other AI assistants.
-- This handoff is being updated to make the new documents discoverable and record the current service audit.
+- README now links to the onboarding and operating-mode guides.
+- PR #37 is merged; these instructions are now present on `main`.
 
 No application code, database, migration, environment variable, secret, deployment configuration, production alias, or Kortana service was changed during this continuity-docs task.
 
@@ -43,7 +44,7 @@ The following work is merged into `main`:
 - #33: bounded concurrent live provider fan-out, attributed outputs/errors, aggregate Convergence result, and concurrency tests.
 - #34: responsive alpha landing page, favicon, robots policy, sitemap.
 - #36: synchronized architecture, roadmap, handoff, market, backend, test/release, and release-note documentation.
-- #35 was superseded and closed. No currently open PRs were returned by the last GitHub search; recheck before relying on this.
+- #35 was superseded and closed. The last GitHub open-PR search returned none after PR #37 merged; recheck before relying on this.
 
 ## What is genuinely implemented
 
