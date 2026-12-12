@@ -167,9 +167,9 @@ test("rejects insecure/private endpoints and permits loopback HTTP only by expli
   const sdk = fakeSdk().sdk;
   const base = { grant: makeGrant(), assertGrantActive: async () => true, sdk };
   await assert.rejects(McpAdapterClient.connect({ ...base, endpoint: "http://tools.example.test/mcp" }), /HTTPS/);
-  await assert.rejects(McpAdapterClient.connect({ ...base, endpoint: "https://127.0.0.1/mcp" }), /Private IP/);
+  await assert.rejects(McpAdapterClient.connect({ ...base, endpoint: "https://127.0.0.1/mcp" }), /Loopback/);
   await assert.rejects(McpAdapterClient.connect({ ...base, endpoint: "https://tools.example.test/mcp?token=secret" }), /query parameters/);
-  await assert.rejects(McpAdapterClient.connect({ ...base, endpoint: "http://127.0.0.1:4321/mcp" }), /HTTPS/);
+  await assert.rejects(McpAdapterClient.connect({ ...base, endpoint: "http://127.0.0.1:4321/mcp" }), /Loopback/);
   const local = await McpAdapterClient.connect({
     ...base,
     endpoint: "http://127.0.0.1:4321/mcp",
