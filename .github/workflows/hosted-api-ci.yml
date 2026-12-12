@@ -6,7 +6,6 @@ on:
       - "api/**"
       - "server/**"
       - "adapters/kortana/**"
-      - "adapters/kortana/**"
       - "package.json"
       - "tsconfig.json"
       - ".github/workflows/hosted-api-ci.yml"
