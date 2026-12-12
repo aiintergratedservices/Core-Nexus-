@@ -124,4 +124,13 @@ class ProviderAdaptersTest {
         assertFalse(request.toString().contains(key))
         assertTrue(request.toString().contains("[REDACTED]"))
     }
+
+    @Test
+    fun providerRegistryExposesUniqueSecureSlotsForImplementedAdapters() {
+        val providers = ProviderRegistry.providers
+        assertEquals(setOf("openai", "anthropic", "gemini"), providers.map { it.provider.providerId }.toSet())
+        assertEquals(providers.size, providers.map { it.keyId }.toSet().size)
+        assertTrue(providers.all { it.keyId.isNotBlank() })
+    }
+
 }
