@@ -99,7 +99,7 @@ private fun MarbleBackdrop(theme: NexusTheme, modifier: Modifier = Modifier) {
         } else if (theme == NexusTheme.RED_MARBLE) {
             listOf(Color(0xFF08090D), Color(0xFF190B12), Color(0xFF260D17), Color(0xFF08090D))
         } else {
-            listOf(Color(0xFF101827), Color(0xFF202B3B), Color(0xFF101827))
+            listOf(themeColors(theme).background, themeColors(theme).surface, themeColors(theme).background)
         }
         drawRect(
             brush = Brush.linearGradient(
