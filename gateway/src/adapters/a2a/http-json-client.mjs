@@ -160,7 +160,7 @@ export class A2AHttpJsonClient {
       }
       const selectedInterface = chooseHttpJsonInterface(card, {
         allowCrossOriginInterface: options.allowCrossOriginInterface === true,
-        cardOrigin: url.origin
+        cardOrigin: url.origin, allowLoopbackHttp: options.allowLoopbackHttp === true
       });
       return new A2AHttpJsonClient({ ...options, agentCard: card, selectedInterface, fetchImpl });
     } finally {
@@ -169,7 +169,7 @@ export class A2AHttpJsonClient {
   }
 
   async #request(path, { method = "GET", body, signal } = {}) {
-    const base = new URL(this.baseUrl.toString().endsWith("/") ? this.baseUrl.toString() : this.baseUrl.toString() + "/");\n    const url = new URL("./" + path.replace(/^\\/+/, ""), base);
+    const base = new URL(this.baseUrl.toString().endsWith("/") ? this.baseUrl.toString() : this.baseUrl.toString() + "/");
     safeRemoteUrl(url.toString(), { allowLoopbackHttp: this.baseUrl.protocol === "http:" });
     const controller = new AbortController();
     const abort = () => controller.abort(signal?.reason);
