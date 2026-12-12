@@ -71,3 +71,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/agent_task_checkpoints.sql
       - name: Run multi-agent room invitation tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/multi_agent_room_invitations.sql
+      - name: Run Core Nexus agent identity broker tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/core_nexus_agent_identity_broker.sql
