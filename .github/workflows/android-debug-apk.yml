@@ -41,10 +41,15 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+        env:
+          # These are public client configuration values, not server secrets.
+          SUPABASE_URL: "https://alycfvfvxdswcvunpubm.supabase.co"
+          SUPABASE_PUBLISHABLE_KEY: "sb_publishable_DU9IDlKb0pNjjUOlsvRZkg_LIR1_X6i"
+          NEXUS_API_BASE_URL: "https://core-nexus-git-feat-agent-collaboration-first-camplojack.vercel.app"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: core-nexus-6.0.0-alpha.5-debug
+          name: core-nexus-6.0.0-alpha.6-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

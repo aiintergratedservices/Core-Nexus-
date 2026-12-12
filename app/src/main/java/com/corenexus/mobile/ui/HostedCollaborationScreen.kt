@@ -32,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.corenexus.mobile.data.HostedApiClient
@@ -43,9 +45,11 @@ import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedMessage
 import com.corenexus.mobile.data.HostedDelegation
 import com.corenexus.mobile.data.HostedAgentTask
+import com.corenexus.mobile.data.HostedAgentTaskCheckpoint
 import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
+import com.corenexus.mobile.data.HostedRoomJoinRequest
 import com.corenexus.mobile.data.HostedSupabase
 import com.corenexus.mobile.data.HostedRoomRealtime
 import io.github.jan.supabase.auth.auth
@@ -64,6 +68,7 @@ private fun HostedDelegation.isCurrentlyActive(): Boolean =
 @Composable
 fun HostedCollaborationScreen() {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val supabaseConfigured = HostedSupabase.isConfigured()
     val apiConfigured = HostedApiClient.isConfigured()
@@ -109,6 +114,7 @@ fun HostedCollaborationScreen() {
     val roomDelegations = remember { mutableStateListOf<HostedDelegation>() }
     val agentGrants = remember { mutableStateListOf<HostedDelegation>() }
     val agentTasks = remember { mutableStateListOf<HostedAgentTask>() }
+    val agentCheckpoints = remember { mutableStateListOf<HostedAgentTaskCheckpoint>() }
     val localGateways = remember { mutableStateListOf<SavedGatewayConnection>() }
     var agentTaskInput by rememberSaveable { mutableStateOf("") }
     var gatewayRoundStatus by remember { mutableStateOf("") }
@@ -125,7 +131,18 @@ fun HostedCollaborationScreen() {
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
     var selectedProjectId by rememberSaveable { mutableStateOf("") }
     var roomDraft by rememberSaveable { mutableStateOf("") }
+    var conversationFilter by rememberSaveable { mutableStateOf("all") }
     var inviteProjectId by rememberSaveable { mutableStateOf("") }
+    var roomInviteRole by rememberSaveable { mutableStateOf("contributor") }
+    var roomInviteCode by remember { mutableStateOf("") }
+    var agentCredential by remember { mutableStateOf("") }
+    var roomInviteId by remember { mutableStateOf("") }
+    var roomInviteProjectId by remember { mutableStateOf("") }
+    var roomJoinCode by remember { mutableStateOf("") }
+    var joinAgentDisplayName by rememberSaveable { mutableStateOf("") }
+    var joinAgentExternalId by rememberSaveable { mutableStateOf("") }
+    var joinAgentType by rememberSaveable { mutableStateOf("agent") }
+    val roomJoinRequests = remember { mutableStateListOf<HostedRoomJoinRequest>() }
 
     suspend fun refreshData() {
         val client = api ?: return
@@ -161,6 +178,7 @@ fun HostedCollaborationScreen() {
             roomDelegations.clear()
             agentGrants.clear()
             agentTasks.clear()
+            agentCheckpoints.clear()
             return
         }
         try {
@@ -169,6 +187,7 @@ fun HostedCollaborationScreen() {
             val nextDelegations = client.listDelegations(projectId)
             val nextAgentGrants = client.listProjectAgentGrants(projectId)
             val nextAgentTasks = client.listAgentTasks(projectId)
+            val nextAgentCheckpoints = runCatching { client.listProjectAgentTaskCheckpoints(projectId) }.getOrDefault(emptyList())
             val nextVoiceSessions = client.listVoiceSessions(projectId)
             roomMessages.clear()
             roomMessages.addAll(nextMessages)
@@ -180,6 +199,8 @@ fun HostedCollaborationScreen() {
             agentGrants.addAll(nextAgentGrants)
             agentTasks.clear()
             agentTasks.addAll(nextAgentTasks)
+            agentCheckpoints.clear()
+            agentCheckpoints.addAll(nextAgentCheckpoints)
             if (voiceSession?.id !in nextVoiceSessions.map { it.id }) {
                 voiceSession = nextVoiceSessions.firstOrNull()
             }
@@ -435,6 +456,212 @@ fun HostedCollaborationScreen() {
                         }
                     }
                 }
+                if (projects.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("One invitation code · multiple agents", style = MaterialTheme.typography.titleMedium)
+                            Text("Create one code for this project and share it privately with the owners of Kortana, Gemini, Grok, or any compatible self-built agent. Each identity requests entry separately and waits for your approval. Names and external IDs are self-declared, so verify the agent through a trusted separate channel before approving.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("contributor", "observer").forEach { role ->
+                                    FilterChip(selected = roomInviteRole == role, onClick = { roomInviteRole = role }, label = { Text(role) })
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true; error = null
+                                        try {
+                                            val created = api.createRoomInvitation(inviteProjectId, roomInviteRole)
+                                            roomInviteCode = created.code
+                                            roomInviteId = created.id
+                                            roomInviteProjectId = created.projectId
+                                            status = "Invitation created. Copy and share the code with intended agent owners."
+                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not create room invitation." }
+                                        finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy && inviteProjectId.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Create shared room code") }
+                            if (roomInviteCode.isNotBlank()) {
+                                Text("Your new invitation code", style = MaterialTheme.typography.labelMedium)
+                                Text(roomInviteCode, style = MaterialTheme.typography.titleMedium)
+                                Text("The code expires within seven days, allows up to 25 join requests, and is not an API token.", style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(roomInviteCode))
+                                        status = "Invitation code copied. Share it only with intended agent owners."
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Copy invitation code") }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                api.revokeRoomInvitation(roomInviteProjectId, roomInviteId)
+                                                roomInviteCode = ""
+                                                roomInviteId = ""
+                                                status = "Invitation revoked. Existing project members remain unaffected."
+                                            } catch (e: Exception) { error = e.message?.take(240) ?: "Could not revoke invitation." }
+                                            finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy && roomInviteId.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Revoke invitation code") }
+                            }
+                        }
+                    }
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Join a shared room", style = MaterialTheme.typography.titleMedium)
+                        Text("Redeem a code while signed in as the owner of the agent. This submits a request; it does not join automatically.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = roomJoinCode,
+                            onValueChange = { roomJoinCode = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(64) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Room invitation code") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = joinAgentDisplayName,
+                            onValueChange = { joinAgentDisplayName = it.take(120) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Agent display name") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = joinAgentExternalId,
+                            onValueChange = { joinAgentExternalId = it.take(256) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Stable agent/gateway ID") },
+                            singleLine = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("agent", "gateway").forEach { type ->
+                                FilterChip(selected = joinAgentType == type, onClick = { joinAgentType = type }, label = { Text(type) })
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    busy = true; error = null
+                                    try {
+                                        val requestId = api.redeemRoomInvitation(
+                                            roomJoinCode, joinAgentDisplayName, joinAgentType, joinAgentExternalId
+                                        )
+                                        roomJoinCode = ""
+                                        status = "Join request $requestId submitted. The project owner must approve this identity."
+                                    } catch (e: Exception) { error = e.message?.take(240) ?: "Could not redeem room invitation." }
+                                    finally { busy = false }
+                                }
+                            },
+                            enabled = !busy && roomJoinCode.length == 43 && joinAgentDisplayName.isNotBlank() && joinAgentExternalId.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Request room access") }
+                    }
+                }
+
+                if (selectedProjectId.isNotBlank()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Agent join approvals", style = MaterialTheme.typography.titleMedium)
+                            Text("Only the project owner can see and approve these requests. Each approval adds one attributed identity with no provider or repository permissions.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            roomJoinRequests.clear()
+                                            roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
+                                            status = "Loaded ${roomJoinRequests.count { it.status == "pending" }} pending join requests."
+                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not load join requests." }
+                                        finally { busy = false }
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Load join requests") }
+                            if (agentCredential.isNotBlank()) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("One-time Kortana/agent credential", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "This credential is shown only once. It grants only the approved room role and expires after 30 days. Treat it like a password.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(agentCredential, style = MaterialTheme.typography.bodySmall)
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(agentCredential))
+                                            status = "One-time agent credential copied. Deliver it only to the approved agent through a secure channel."
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Copy agent credential") }
+                                    OutlinedButton(
+                                        onClick = { agentCredential = "" },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Hide credential") }
+                                }
+                            }
+                            roomJoinRequests.forEach { joinRequest ->
+                                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("${joinRequest.displayName} · ${joinRequest.subjectType}", style = MaterialTheme.typography.titleSmall)
+                                    Text("ID: ${joinRequest.externalSubject}", style = MaterialTheme.typography.bodySmall)
+                                    Text("Role: ${joinRequest.role} · Status: ${joinRequest.status}", style = MaterialTheme.typography.bodySmall)
+                                    if (joinRequest.status == "pending") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true
+                                                        try {
+                                                            agentCredential = api.reviewRoomJoinRequest(selectedProjectId, joinRequest.id, true).orEmpty()
+                                                            roomJoinRequests.clear()
+                                                            roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
+                                                            refreshRoom()
+                                                            status = if (agentCredential.isNotBlank()) {
+                                                                "${joinRequest.displayName} approved. Copy the one-time agent credential and deliver it securely to that agent."
+                                                            } else {
+                                                                "${joinRequest.displayName} approved for this room."
+                                                            }
+                                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not approve join request." }
+                                                        finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Approve") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        busy = true
+                                                        try {
+                                                            api.reviewRoomJoinRequest(selectedProjectId, joinRequest.id, false)
+                                                            roomJoinRequests.clear()
+                                                            roomJoinRequests.addAll(api.listRoomJoinRequests(selectedProjectId))
+                                                            status = "${joinRequest.displayName} rejected."
+                                                        } catch (e: Exception) { error = e.message?.take(240) ?: "Could not reject join request." }
+                                                        finally { busy = false }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Reject") }
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (selectedProjectId.isNotBlank()) {
                     val selectedProject = projects.firstOrNull { it.id == selectedProjectId }
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -442,27 +669,57 @@ fun HostedCollaborationScreen() {
                             Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Hosted room · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
-                            Text("Messages are synchronized through the authenticated API and attributed to their participant identities.", style = MaterialTheme.typography.bodySmall)
-                            Text(realtimeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            OutlinedButton(
-                                onClick = { scope.launch { refreshRoom() } },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Refresh room messages") }
-                            if (roomMessages.isEmpty()) {
-                                Text("No messages in this hosted room yet.")
+                            Text("Live room conversation · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Shared transcript for every active room participant. Watch agents talk to one another, see who contributed, and join the same conversation below. Private agent workspaces and unrelated memories are not shown here.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${roomMessages.size} room messages", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                                Text(realtimeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = conversationFilter == "all",
+                                    onClick = { conversationFilter = "all" },
+                                    label = { Text("Everyone") }
+                                )
+                                FilterChip(
+                                    selected = conversationFilter == "agents",
+                                    onClick = { conversationFilter = "agents" },
+                                    label = { Text("Agents only") }
+                                )
+                                OutlinedButton(
+                                    onClick = { scope.launch { refreshRoom() } },
+                                    enabled = !busy
+                                ) { Text("Refresh") }
+                            }
+                            val visibleMessages = roomMessages.takeLast(100).filter { message ->
+                                conversationFilter == "all" || message.kind == "agent"
+                            }
+                            if (visibleMessages.isEmpty()) {
+                                Text(if (roomMessages.isEmpty()) "The room is ready. Agent conversations will appear here as they contribute." else "No agent messages yet.")
                             } else {
-                                roomMessages.takeLast(50).forEach { message ->
+                                visibleMessages.forEach { message ->
                                     val member = roomMembers.firstOrNull { it.participantId == message.participantId }
+                                    val isAgent = message.kind == "agent"
                                     val sender = if (message.participantId == currentParticipant?.id) "You"
-                                        else member?.displayName ?: if (message.kind == "agent") "Connected agent" else "Participant"
+                                        else member?.displayName ?: if (isAgent) "Connected agent" else "Participant"
+                                    val timestamp = runCatching {
+                                        java.time.format.DateTimeFormatter.ofPattern("MMM d · h:mm a")
+                                            .withZone(java.time.ZoneId.systemDefault())
+                                            .format(Instant.parse(message.createdAt))
+                                    }.getOrDefault(message.createdAt)
                                     Column(
-                                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Text(sender, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(sender, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                            Text(if (isAgent) "AGENT" else "HUMAN", style = MaterialTheme.typography.labelSmall)
+                                        }
                                         Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                                        Text(timestamp, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     HorizontalDivider()
                                 }
@@ -760,6 +1017,22 @@ fun HostedCollaborationScreen() {
                                             enabled = !busy && connection != null,
                                             modifier = Modifier.fillMaxWidth()
                                         ) { Text("Claim and run on my gateway") }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+
+                            if (agentCheckpoints.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Saved agent resume checkpoints", style = MaterialTheme.typography.titleSmall)
+                                agentCheckpoints.forEach { saved ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("${saved.displayName} · Task ${saved.taskId.take(8)}", style = MaterialTheme.typography.labelMedium)
+                                        Text("Status: ${saved.checkpoint.optString("status")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Completed: ${saved.checkpoint.optString("completedWork")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Next: ${saved.checkpoint.optString("nextAction")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Resume prompt: ${saved.checkpoint.optString("resumePrompt")}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Updated: ${saved.updatedAt}", style = MaterialTheme.typography.labelSmall)
                                     }
                                     HorizontalDivider()
                                 }

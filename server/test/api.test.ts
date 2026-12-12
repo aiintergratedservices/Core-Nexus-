@@ -1,10 +1,12 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   bearerToken,
   createApiHandler,
   normalizeApiPath,
   validateCreateProject,
+  validateAgentTaskCheckpoint,
   validateVoiceConsent
 } from "../src/api.js";
 
@@ -479,4 +481,320 @@ test("project members can list the shared agent task queue", async () => {
     { authorization: "Bearer user-jwt" }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { tasks: taskRows });
+});
+
+
+test("room invitation creation returns a one-time code and stores only its SHA-256 hash", async () => {
+  const { createHash } = await import("node:crypto");
+  let rpcArgs: any;
+  const invitationId = "66666666-6666-4666-8666-666666666666";
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        assert.equal(name, "create_core_nexus_room_invitation");
+        rpcArgs = args;
+        return { data: invitationId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request(
+    "POST",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/room-invitations",
+    { authorization: "Bearer user-jwt" },
+    { role: "contributor" }
+  ), res);
+  assert.equal(state.status, 201);
+  const body = state.body as any;
+  assert.equal(body.invitation.id, invitationId);
+  assert.match(body.code, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(rpcArgs.p_code_hash, createHash("sha256").update(body.code).digest("hex"));
+  assert.equal(JSON.stringify(body).includes(rpcArgs.p_code_hash), false);
+});
+
+test("room invitation redemption hashes the code and creates only a pending approval request", async () => {
+  const { createHash } = await import("node:crypto");
+  const code = "A".repeat(43);
+  const requestId = "77777777-7777-4777-8777-777777777777";
+  let rpcArgs: any;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        assert.equal(name, "redeem_core_nexus_room_invitation");
+        rpcArgs = args;
+        return { data: requestId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/room-invitations/redeem", { authorization: "Bearer owner-jwt" }, {
+    code, displayName: "Gemini", subjectType: "agent", externalSubject: "gemini-agent-01"
+  }), res);
+  assert.equal(state.status, 202);
+  assert.deepEqual(state.body, { requestId, status: "pending_owner_approval" });
+  assert.equal(rpcArgs.p_code_hash, createHash("sha256").update(code).digest("hex"));
+  assert.equal(rpcArgs.p_external_subject, "gemini-agent-01");
+});
+
+test("room invitation redemption rejects malformed codes and unsupported participant types", async () => {
+  let rpcCalled = false;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcCalled = true;
+        return { data: null, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/room-invitations/redeem", { authorization: "Bearer owner-jwt" }, {
+    code: "short", displayName: "Unknown", subjectType: "human", externalSubject: "human-01"
+  }), res);
+  assert.equal(state.status, 400);
+  assert.equal(rpcCalled, false);
+});
+
+test("only the project owner can approve a pending room join request through the review RPC", async () => {
+  const projectId = "44444444-4444-4444-8444-444444444444";
+  const requestId = "77777777-7777-4777-8777-777777777777";
+  const participantId = "88888888-8888-4888-8888-888888888888";
+  const rpcCalls: Array<{ name: string; args?: any }> = [];
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcCalls.push({ name, args });
+        if (name === "review_core_nexus_room_join_request") return { data: participantId, error: null };
+        if (name === "issue_core_nexus_agent_credential") return { data: "99999999-9999-4999-8999-999999999999", error: null };
+        throw new Error("Unexpected RPC " + name);
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", `/api/v1/projects/${projectId}/room-join-requests/${requestId}/approve`, {
+    authorization: "Bearer owner-jwt"
+  }), res);
+  assert.equal(state.status, 200);
+  const review = rpcCalls.find(call => call.name === "review_core_nexus_room_join_request");
+  const issue = rpcCalls.find(call => call.name === "issue_core_nexus_agent_credential");
+  assert.equal(review?.args.p_project_id, projectId);
+  assert.equal(review?.args.p_request_id, requestId);
+  assert.equal(review?.args.p_approve, true);
+  assert.ok(issue, "approval must issue an individual credential");
+  assert.equal(issue?.args.p_project_id, projectId);
+  assert.equal(issue?.args.p_request_id, requestId);
+  const response = state.body as any;
+  assert.equal(response.requestId, requestId);
+  assert.equal(response.status, "approved");
+  assert.equal(response.participantId, participantId);
+  assert.match(response.agentCredential, /^cnx_agent_[A-Za-z0-9_-]{43}$/);
+});
+
+
+test("agent task checkpoint validation requires bounded resumable work and evidence fields", () => {
+  const valid = {
+    completedWork: "Reviewed the API contract.",
+    changedFiles: ["server/src/api.ts"],
+    artifactRef: "patches/task-123.patch",
+    testCommands: ["npm run test:api"],
+    testResults: "Passed.",
+    unresolvedQuestions: [],
+    risks: [],
+    nextAction: "Add the reconnect integration test.",
+    resumePrompt: "Resume task CN-123 from commit abcdef1.",
+    branch: "feat/agent-collaboration-first",
+    commitSha: "abcdef1234567",
+    status: "paused"
+  };
+  assert.deepEqual(validateAgentTaskCheckpoint(valid), valid);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, status: "running" }), null);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, changedFiles: "server/src/api.ts" }), null);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, resumePrompt: " " }), null);
+  assert.equal(validateAgentTaskCheckpoint({ ...valid, commitSha: "not-a-sha" }), null);
+});
+
+test("POST /agent-tasks/:id/checkpoint saves validated checkpoint data through the owner-scoped RPC", async () => {
+  const taskId = "99999999-9999-4999-8999-999999999999";
+  const checkpointId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const checkpoint = {
+    completedWork: "Completed API review.",
+    changedFiles: ["server/src/api.ts"],
+    artifactRef: "",
+    testCommands: ["npm run test:api"],
+    testResults: "Passed",
+    unresolvedQuestions: [],
+    risks: [],
+    nextAction: "Continue integration tests.",
+    resumePrompt: "Resume from task checkpoint.",
+    branch: "feat/agent-collaboration-first",
+    commitSha: "abcdef1234567",
+    status: "paused"
+  };
+  let rpcName = "";
+  let rpcArgs: any;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name; rpcArgs = args;
+        return { data: checkpointId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", `/api/v1/agent-tasks/${taskId}/checkpoint`, {
+    authorization: "Bearer owner-jwt"
+  }, { checkpoint }), res);
+  assert.equal(state.status, 201);
+  assert.deepEqual(state.body, { checkpointId, taskId, saved: true });
+  assert.equal(rpcName, "save_core_nexus_agent_task_checkpoint");
+  assert.deepEqual(rpcArgs.p_checkpoint, checkpoint);
+});
+
+
+test("GET /agent-tasks/:id/checkpoint returns the scoped checkpoint RPC result", async () => {
+  const taskId = "99999999-9999-4999-8999-999999999999";
+  const checkpoint = { taskId, checkpoint: { status: "paused", nextAction: "Resume review" } };
+  let rpcName = "";
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name;
+        return { data: checkpoint, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", `/api/v1/agent-tasks/${taskId}/checkpoint`, {
+    authorization: "Bearer owner-jwt"
+  }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { checkpoint });
+  assert.equal(rpcName, "get_core_nexus_agent_task_checkpoint");
+});
+
+test("GET /projects/:id/agent-checkpoints lists attributed project checkpoints", async () => {
+  const projectId = "44444444-4444-4444-8444-444444444444";
+  const rows = [{ task_id: "99999999-9999-4999-8999-999999999999", display_name: "Agent B", checkpoint: { status: "paused" } }];
+  let rpcName = "";
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name;
+        return { data: rows, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", `/api/v1/projects/${projectId}/agent-checkpoints`, {
+    authorization: "Bearer owner-jwt"
+  }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { checkpoints: rows });
+  assert.equal(rpcName, "list_core_nexus_project_agent_task_checkpoints");
+});
+
+
+test("Core Nexus agent pairing creates a pending join request without a Supabase Auth user", async () => {
+  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
+  let authCalled = false;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => { authCalled = true; return { data: { user: null }, error: null }; } },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push({ name, args });
+        return { data: "77777777-7777-4777-8777-777777777777", error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/agent/pairing/redeem", {}, {
+    code: "a".repeat(43), displayName: "Kortana", subjectType: "gateway", externalSubject: "kortana-primary"
+  }), res);
+  assert.equal(state.status, 202);
+  assert.deepEqual(state.body, {
+    requestId: "77777777-7777-4777-8777-777777777777",
+    status: "pending_owner_approval"
+  });
+  assert.equal(authCalled, false);
+  assert.equal(calls[0].name, "redeem_core_nexus_agent_invitation");
+  assert.equal(calls[0].args?.p_code_hash, "66d34fba71f8f450f7e45598853e53bfc23bbd129027cbb131a2f4ffd7878cd0");
+});
+
+test("Core Nexus agent session validates a per-agent credential without Supabase Auth", async () => {
+  let authCalled = false;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => { authCalled = true; return { data: { user: null }, error: null }; } },
+      rpc: async (name: string) => {
+        assert.equal(name, "authenticate_core_nexus_agent");
+        return { data: [{
+          credential_id: "88888888-8888-4888-8888-888888888888",
+          project_id: "44444444-4444-4444-8444-444444444444",
+          participant_id: "33333333-3333-4333-8333-333333333333",
+          display_name: "Kortana", role: "contributor",
+          scopes: ["room.read", "room.message.write"], expires_at: "2027-01-11T00:00:00.000Z"
+        }], error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", "/api/v1/agent/session", {
+    authorization: "Bearer cnx_agent_" + "b".repeat(43)
+  }), res);
+  assert.equal(state.status, 200);
+  assert.equal((state.body as any).agent.displayName, "Kortana");
+  assert.equal(authCalled, false);
+});
+
+
+test("owner approval issues a distinct one-time Core Nexus agent credential", async () => {
+  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push({ name, args });
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "review_core_nexus_room_join_request") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+        if (name === "issue_core_nexus_agent_credential") return { data: "88888888-8888-4888-8888-888888888888", error: null };
+        throw new Error("Unexpected RPC " + name);
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/room-join-requests/55555555-5555-4555-8555-555555555555/approve",
+    { authorization: "Bearer owner-jwt" }), res);
+  assert.equal(state.status, 200);
+  const body = state.body as any;
+  assert.equal(body.status, "approved");
+  assert.match(body.agentCredential, /^cnx_agent_[A-Za-z0-9_-]{43}$/);
+  assert.equal(body.credentialDelivery, "shown_once_to_room_owner");
+  const issue = calls.find(call => call.name === "issue_core_nexus_agent_credential");
+  assert.equal(issue?.args?.p_project_id, "44444444-4444-4444-8444-444444444444");
+  assert.equal(issue?.args?.p_request_id, "55555555-5555-4555-8555-555555555555");
+  assert.equal(issue?.args?.p_token_hash, createHash("sha256").update(body.agentCredential).digest("hex"));
 });

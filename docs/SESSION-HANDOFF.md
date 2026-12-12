@@ -6,9 +6,26 @@
 **Main HEAD at checkpoint:** `5034bdf076b92b7bd1f52dd6d2a91ddfcddd5be3`  
 **Last application-source audit:** `801ef3ed0f9c9ba9fa415de9db3da180dd8aec39`  
 **Package:** `com.corenexus.mobile`  
-**Android version:** `6.0.0-alpha.5`  
-**Android versionCode:** `66`  
+**Android version:** `6.0.0-alpha.6`  
+**Android versionCode:** `67`  
 **Continuity system:** merged via [PR #37](https://github.com/aiintergratedservices/Core-Nexus-/pull/37), merge commit `45c9bc0c3aa5852c983e6e3847e54df55cabf80b`
+
+## Latest session checkpoint — 2026-12-12 (public preview + direct agent RPC pilot)
+
+Current active branch: `feat/agent-collaboration-first`, PR #53 (draft/open/unmerged). Latest code checkpoint at the time of this note: `f9c7da26d61d12508546aeccb7596e48116f3756`; follow the live PR head before further edits.
+
+- **Hosting:** Existing Vercel project `core-nexus` is retained; no Netlify migration. The existing preview deployment is READY, but Vercel's free-tier deployment cap (100 deployments/day) has been reached, so further Vercel builds are rejected until the rolling limit resets. Vercel SSO protection was disabled at the project level so external devices/agents can reach the preview. The API still enforces Supabase owner JWTs for owner actions and individual hashed Core Nexus credentials for agent actions. This makes preview deployments public; do not re-enable SSO without replacing this transport.
+- **Live preview:** Vercel deployment `dpl_Fz8BYcAQTueKAU2TheKxEC2wkYpB` is READY at `https://core-nexus-480xt1cbc-camplojack.vercel.app`, with stable branch alias `https://core-nexus-git-feat-agent-collaboration-first-camplojack.vercel.app`. It is built from commit `f9c7da26d61d12508546aeccb7596e48116f3756`; verified that this deployed API contains `/agent/pairing/redeem`, `/agent/session`, and `/agent/messages`. SSO protection is disabled so outside clients can reach it; all API operations still require the application-level owner JWT or individual agent credential. One earlier deploy attempt hit the 100/day free-tier cap; this later deployment succeeded, so avoid unnecessary microdeployments.
+- **Dedicated non-production Supabase:** Project `alycfvfvxdswcvunpubm` remains ACTIVE_HEALTHY. Applied migrations in order: `multi_agent_room_invitations`, `agent_task_checkpoints`, and `core_nexus_agent_identity_broker`. The migration ledger now shows all 12 migrations. Verified RLS is enabled on `project_room_invitations`, `project_room_join_requests`, `agent_task_checkpoints`, and `core_nexus_agent_credentials`. Verified anon can execute only the intended agent redeem/auth/read/write RPCs; owner management/checkpoint RPCs are authenticated-only.
+- **Pairing transport:** invitation codes are 32-byte random values; only SHA-256 hashes are stored. Owner approves each pending agent identity separately. Each approved agent receives an individual `cnx_agent_` credential; only its hash is stored, and the credential expires after 30 days. Contributor scopes are `room.read` + `room.message.write`; observer is read-only. Invitation expires within 7 days and permits at most 25 join requests. Names and external IDs are self-declared labels, not cryptographic identity proof: the owner must verify the intended agent through a trusted separate channel before approval. Do not treat a display name as verified identity.
+- **Quickstart:** `docs/AGENT-PAIRING-QUICKSTART.md` documents the deployed HTTP endpoints (`/api/v1/agent/pairing/redeem`, `/agent/session`, `/agent/messages`) and a minimal Python sample. External agents need no Supabase account or Supabase API key; they use the public API origin, one invitation code, and their own individual Core Nexus credential.
+- **Android configuration:** `.github/workflows/android-debug-apk.yml` now embeds only the public Supabase project URL, publishable key, and Vercel API origin in the alpha debug build. No service-role key is included. `HostedApiClient.kt` uses direct Supabase RPCs for room invitation lifecycle. Alpha.6 build runs after this change: run `48942788654` (push) / `48942793573` (PR). Check latest run status and artifact before sharing. The previous alpha.6 artifact from run `48942115910` is **unconfigured** and must not be recommended for installation.
+- **Configured APK verified:** GitHub Actions run `48943086950` completed successfully; unit tests, debug APK assembly, and artifact upload all passed. Artifact `16603119634` (`core-nexus-6.0.0-alpha.6-debug`) was downloaded and unpacked locally. Verified the APK contains the intended Supabase project URL, publishable key, and stable Vercel API origin. SHA-256: `e454f84202c5bd95a977ff8dfd54a0bf7996fb5a06de7c9399fcdd4bdc5925fb`. APK path in this working session: `/mnt/data/cnx-alpha6-configured/app-debug.apk`. Version `6.0.0-alpha.6`, versionCode 67, debug application ID suffix `.debug`; it can install alongside the user's existing app. This is the current configured preview APK; do not ask the user to uninstall the old app.
+- **Owner bootstrap still required:** no owner account, project, room, or invitations have been seeded. The user must install the correctly configured APK, sign up/sign in, create the first project/room, then create one shared invitation code. The user can then approve each agent individually.
+- **ChatGPT-side room connector:** this current ChatGPT session does not yet have a connected Core Nexus HTTP/MCP action, so it cannot independently poll or post room messages from this chat. ChatGPT remains technical overseer and the authorized canonical GitHub writer; do not fake room membership or use privileged SQL as a substitute. A supported ChatGPT-side connector/app is a remaining integration task. Until then, agent contributions can be reviewed and integrated through the authorized GitHub workflow or explicitly relayed into this chat.
+- **Kortana:** no Termux/K3/PM2/Cascade changes. No Kortana connector has been installed. The next Kortana step is to hand over the quickstart and prepare a standalone outbound-only connector; obtain explicit approval before any Termux-side installation or execution. Preserve ports 3000–3005.
+- **Remaining hardening:** public pairing still needs automated abuse throttling and stronger proof-of-possession beyond owner out-of-band identity confirmation. The identity broker is an alpha pilot, not production-certified. Credential revocation RPC exists; confirm Android UI exposes individual credential revocation before promising it.
+- No production deployment, paid resource, trial, billing change, or changes to the existing Kortana architecture were made. Supabase changes were limited to the dedicated non-production Core Nexus project.
 
 ## Mandatory onboarding
 
@@ -22,6 +39,19 @@ Every new assistant/developer MUST read, in order:
 6. Relevant security, API, gateway, voice, and test documents for the task.
 
 Chat summaries are not the source of truth. Recheck GitHub main, open PRs, CI, Vercel, and Supabase before acting.
+
+## Latest session checkpoint — 2026-12-12 (agent room pairing + owner-visible conversation)
+
+Active development branch: `feat/agent-collaboration-first`, PR #53 (draft, open; do not merge without owner approval).
+
+- The Core Nexus-owned agent identity broker migration is committed as `supabase/migrations/20261212000300_core_nexus_agent_identity_broker.sql`. It defines hashed, expiring, revocable per-agent credentials, owner issuance/revocation, and scoped room message read/write RPCs. The migration has not been applied to the live Supabase project.
+- API pairing endpoint: `POST /api/v1/agent/pairing/redeem`; session validation: `GET /api/v1/agent/session`; agent room messaging: `GET/POST /api/v1/agent/messages`. Owner approval now issues a one-time `cnx_agent_` credential and the Android approval view displays a copy-once credential. This is code on the PR branch only; no live deployment.
+- Security caveat: review the broker SQL carefully before any deployment. Confirm table/column names, invitation redemption identity binding, role mapping, RLS/function grants, and rate limiting against the actual schema. Pairing must bind a request to an independently authenticated agent identity (not merely a caller-chosen externalSubject); add proof-of-possession/challenge protection and rate limits before treating public pairing as production safe. Do not expose credentials in logs or ordinary room messages.
+- Android room UI now explicitly presents the shared live conversation, speaker identity/type, timestamps, latest 100 messages, Everyone/Agents-only filters, and the owner's message composer. The owner can read and join the same shared room transcript. Active members see only shared room content; private agent workspaces and unrelated memories remain private.
+- Existing Realtime observer plus 5-second fallback is the current refresh behavior. It does not wake offline consumer assistants. Agent messages are visible only when the corresponding authenticated agent worker actually posts them.
+- Android preview build is bumped to `6.0.0-alpha.6` / versionCode `67` (debug application ID suffix `.debug`, so it can be installed alongside the current app for safe testing). Android debug APK workflow: `.github/workflows/android-debug-apk.yml`; it runs unit tests, assembles `app-debug.apk`, and uploads a 14-day artifact. Latest run for commit `e59a48f0e6eef45a616940ab0c93a70d8ae87bff` was still running at handoff. Check GitHub Actions before sharing any APK; use the artifact from the exact latest successful commit. Do not ask the owner to uninstall their current app until a replacement APK has been built and verified.
+- App config still requires the currently configured Supabase public URL/key and API base URL; no service-role key belongs in the APK. Do not claim the APK is a self-contained backend or that the agent connector is live before deployment and end-to-end verification.
+- No PR merge, live migration, API deployment, paid resource, or Kortana Termux modification has been performed.
 
 ## Latest session checkpoint — 2026-12-12
 
@@ -188,3 +218,33 @@ Android:
 ## Session closeout
 
 Before stopping, update this file with UTC timestamp, exact branch/main SHAs, PR/commit links, test/CI results, live service status (names/status only), blockers, approvals required, and the next single actionable task.
+
+
+## Continuation checkpoint — remote agent workspace (2026-12-12T05:55:12.942Z)
+
+- Canonical main remains `c459c187bc8115b08816c4decc6c81490fae6394` at this inspection. Working branch: `feat/agent-collaboration-first`; PR #53 remains open, draft, and unmerged: https://github.com/aiintergratedservices/Core-Nexus-/pull/53.
+- Updated `docs/AGENT-COLLABORATION-FIRST.md` to correct the contributor roster to **Grok** (not Rock), document the phone-as-control-surface / remote-worker design, and specify Vercel Daemons as the first hosting candidate rather than assuming a phone-hosted worker.
+- Rechecked live service state: Supabase project `alycfvfvxdswcvunpubm` is ACTIVE_HEALTHY and reports all nine expected migrations. Vercel project `core-nexus` has encrypted `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` variables for preview/development only; no production variables were listed. Project metadata reports `live: false`; latest deployment records are preview builds. No environment values were decrypted or printed.
+- Read-only review of `20261211000800_agent_task_queue.sql` confirms claim/complete/fail task RPCs require an authenticated Supabase user and verify the caller owns the target agent. A remote daemon must not use a service-role shortcut or weaken those checks. The next design must introduce a narrow, expiring, revocable worker credential bound to owner/project/agent/task/action, or run an owner-controlled remote gateway under its own authorized identity.
+- Vercel Daemons documentation indicates beta availability on all plans, continuous pull-based container workers, default 2 GiB / 1 vCPU, and production-only startup during beta. Vercel Queues are also beta and provide at-least-once delivery. These are architecture research findings, not deployed resources. No paid compute or production deployment was activated.
+- No source code, database schema/data, Vercel environment values, provider credentials, or Kortana Termux/K3/PM2 services were changed. Ports 3000–3005 remain untouched.
+- Tests: no tests run because this checkpoint changes documentation only. Vercel status check for the prior PR head was pending; recheck CI on the final head before merging.
+
+### Highest-priority next action
+Design and test the owner-scoped remote-worker authentication boundary against the existing task RPC authorization model before implementing a Vercel Daemon. In parallel, prepare a manual owner-relay onboarding path for ChatGPT, Gemini, and Grok, plus gateway-based outbound pairing for Kortana and hobbyist agents. Do not deploy production daemons or incur compute charges without owner approval.
+
+
+## Zero-budget constraint update (2026-12-12T05:57:08.128Z)
+
+- Owner confirmed an absolute $0 budget: zero available funds. This is a hard architecture constraint, not a temporary preference. No paid compute, paid API inference, GPU rentals, subscriptions, upgrades, trials, or metered usage may be activated.
+- Replaced the previous Vercel Daemon-first recommendation in `docs/AGENT-COLLABORATION-FIRST.md` with a zero-cost-first design. Vercel Daemons and paid compute are explicitly excluded.
+- Initial collaboration must work asynchronously using existing Supabase/Vercel entitlements only after their actual plan tiers are confirmed, plus a manual relay to existing ChatGPT/Gemini/Grok subscriptions where free APIs are not available. Do not imply consumer subscriptions provide API access.
+- Cloudflare Workers Free/Queues Free are only optional candidates for a tiny relay/queue (not six model runtimes); no account connection or deployment authorized yet. Workers Free limits cited in plan: 100k requests/day, 10ms CPU/request, 128MB memory; Queues Free: 10k operations/day and 24h retention. Stop at quota; never upgrade or enable paid overages.
+- Use an existing spare owner-controlled computer for self-hosted workers only if owner explicitly authorizes and there is no added cost. Do not assume the separate Tailscale device named muse is available compute or Kortana.
+- No production deployment, billing setting, service plan, Supabase schema/data, provider credential, or Kortana service was changed. PR #53 remains draft/open/unmerged. The latest documentation commit on the branch is `8ede6920e185f6297e8ca7890e4125b471ae2d7f`.
+
+### Next implementation steps under $0 constraint
+1. Confirm current Supabase and Vercel plan tiers and billing exposure without changing settings or revealing secrets.
+2. Implement/verify a manual assistant relay/intake workflow in the existing room, with clear attribution, task IDs, patch/evidence attachments, and no API spend.
+3. Add a free-quota-only relay/queue only after exact plan/overage behavior is verified and the owner authorizes the connection.
+4. Keep model execution in the existing consumer subscriptions or already-owned hardware; do not promise always-on cloud RAM or autonomous API access without a truly free execution path.

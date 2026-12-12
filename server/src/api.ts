@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { createHash, randomBytes } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 type JsonRecord = Record<string, unknown>;
@@ -45,6 +46,37 @@ export function validateCreateProject(body: unknown): { name: string; descriptio
   if (!isRecord(body) || !boundedText(body.name, 120)) return null;
   if (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 4000)) return null;
   return { name: body.name.trim(), description: typeof body.description === "string" ? body.description : "" };
+}
+
+export function validateAgentTaskCheckpoint(value: unknown): JsonRecord | null {
+  if (!isRecord(value)) return null;
+  if (!boundedText(value.completedWork, 4000) ||
+      !boundedText(value.nextAction, 2000) ||
+      !boundedText(value.resumePrompt, 4000) ||
+      !["paused", "blocked", "completed"].includes(String(value.status)) ||
+      !stringArray(value.changedFiles, 50, 256) ||
+      !stringArray(value.testCommands, 20, 500) ||
+      !stringArray(value.unresolvedQuestions, 20, 500) ||
+      !stringArray(value.risks, 20, 500)) return null;
+  if (value.testResults !== undefined && (typeof value.testResults !== "string" || value.testResults.length > 4000)) return null;
+  if (value.branch !== undefined && (typeof value.branch !== "string" || value.branch.length > 255)) return null;
+  if (value.artifactRef !== undefined && (typeof value.artifactRef !== "string" || value.artifactRef.length > 1024)) return null;
+  if (value.commitSha !== undefined && value.commitSha !== "" &&
+      (typeof value.commitSha !== "string" || !/^[0-9a-fA-F]{7,40}$/.test(value.commitSha))) return null;
+  return {
+    completedWork: value.completedWork.trim(),
+    changedFiles: value.changedFiles,
+    artifactRef: typeof value.artifactRef === "string" ? value.artifactRef : "",
+    testCommands: value.testCommands,
+    testResults: typeof value.testResults === "string" ? value.testResults : "",
+    unresolvedQuestions: value.unresolvedQuestions,
+    risks: value.risks,
+    nextAction: value.nextAction.trim(),
+    resumePrompt: value.resumePrompt.trim(),
+    branch: typeof value.branch === "string" ? value.branch : "",
+    commitSha: typeof value.commitSha === "string" ? value.commitSha : "",
+    status: value.status
+  };
 }
 
 export function validateVoiceConsent(body: unknown): {
@@ -128,15 +160,96 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       return res.status(204).end();
     }
 
-    const token = bearerToken(req.headers.authorization);
-    if (!token) {
-      return reply(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in and send a bearer access token." } });
-    }
-
     const supabaseUrl = env.SUPABASE_URL;
     const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
     if (!supabaseUrl || !publicKey) {
       return reply(res, 503, { error: { code: "BACKEND_NOT_CONFIGURED", message: "The collaboration backend is not configured yet." } });
+    }
+
+    // Core Nexus agent identities are independent of Supabase Auth users.
+    // Public pairing uses only the high-entropy invitation challenge; issued agent
+    // credentials are stored as hashes and validated by narrowly scoped database RPCs.
+    if (pathname === "/agent/pairing/redeem" && method === "POST") {
+      let pairingBody: JsonRecord;
+      try { pairingBody = parseBody(req); }
+      catch (error: any) {
+        return reply(res, error?.status ?? 400, { error: { code: "INVALID_JSON", message: "Send a valid JSON object." } });
+      }
+      if (!boundedText(pairingBody.code, 64) || !/^[A-Za-z0-9_-]{43}$/.test(pairingBody.code) ||
+          !boundedText(pairingBody.displayName, 120) ||
+          !["agent", "gateway"].includes(String(pairingBody.subjectType)) ||
+          !boundedText(pairingBody.externalSubject, 256)) {
+        return invalid(res, "A valid room invitation, display name, agent/gateway type, and stable agent ID are required.");
+      }
+      try {
+        const publicClient = makeClient(supabaseUrl, publicKey, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+        });
+        const result = await publicClient.rpc("redeem_core_nexus_agent_invitation", {
+          p_code_hash: createHash("sha256").update(pairingBody.code, "utf8").digest("hex"),
+          p_display_name: pairingBody.displayName.trim(),
+          p_subject_type: String(pairingBody.subjectType),
+          p_external_subject: pairingBody.externalSubject.trim()
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "PAIRING_REQUEST_NOT_CREATED" });
+        return reply(res, 202, { requestId: result.data, status: "pending_owner_approval" });
+      } catch (error: any) {
+        return databaseFailure(res, error);
+      }
+    }
+
+    if (pathname === "/agent/session" || pathname === "/agent/messages") {
+      const agentToken = bearerToken(req.headers.authorization);
+      if (!agentToken || !/^cnx_agent_[A-Za-z0-9_-]{43}$/.test(agentToken)) {
+        return reply(res, 401, { error: { code: "AGENT_AUTH_REQUIRED", message: "A valid Core Nexus agent credential is required." } });
+      }
+      try {
+        const publicClient = makeClient(supabaseUrl, publicKey, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+        });
+        const tokenHash = createHash("sha256").update(agentToken, "utf8").digest("hex");
+        const authResult = await publicClient.rpc("authenticate_core_nexus_agent", { p_token_hash: tokenHash });
+        if (authResult.error) return databaseFailure(res, authResult.error);
+        const agent = Array.isArray(authResult.data) ? authResult.data[0] : authResult.data;
+        if (!agent?.credential_id || !uuid(agent.project_id) || !uuid(agent.participant_id)) {
+          return reply(res, 401, { error: { code: "INVALID_AGENT_CREDENTIAL", message: "The agent credential is expired, revoked, or invalid." } });
+        }
+        if (pathname === "/agent/session" && method === "GET") {
+          return reply(res, 200, { agent: {
+            credentialId: agent.credential_id, projectId: agent.project_id,
+            participantId: agent.participant_id, displayName: agent.display_name,
+            role: agent.role, scopes: agent.scopes, expiresAt: agent.expires_at
+          } });
+        }
+        if (pathname === "/agent/messages" && method === "GET") {
+          const result = await publicClient.rpc("list_core_nexus_agent_messages", { p_token_hash: tokenHash });
+          if (result.error) return databaseFailure(res, result.error);
+          return reply(res, 200, { messages: result.data ?? [] });
+        }
+        if (pathname === "/agent/messages" && method === "POST") {
+          let messageBody: JsonRecord;
+          try { messageBody = parseBody(req); }
+          catch (error: any) {
+            return reply(res, error?.status ?? 400, { error: { code: "INVALID_JSON", message: "Send a valid JSON object." } });
+          }
+          if (!boundedText(messageBody.content, 100_000)) return invalid(res, "Message content is required and limited to 100,000 characters.");
+          const result = await publicClient.rpc("post_core_nexus_agent_message", {
+            p_token_hash: tokenHash, p_content: messageBody.content
+          });
+          if (result.error) return databaseFailure(res, result.error);
+          if (!uuid(result.data)) return databaseFailure(res, { code: "AGENT_MESSAGE_NOT_CREATED" });
+          return reply(res, 201, { messageId: result.data });
+        }
+        return reply(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." } });
+      } catch (error: any) {
+        return databaseFailure(res, error);
+      }
+    }
+
+    const token = bearerToken(req.headers.authorization);
+    if (!token) {
+      return reply(res, 401, { error: { code: "AUTH_REQUIRED", message: "Sign in and send a bearer access token." } });
     }
 
     try {
@@ -188,6 +301,117 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         if (result.error) return databaseFailure(res, result.error);
         if (!uuid(result.data)) return databaseFailure(res, { code: "GATEWAY_PARTICIPANT_NOT_READY" });
         return reply(res, 201, { participantId: result.data, registered: true });
+      }
+
+      const roomInviteCreateMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-invitations$/i);
+      if (roomInviteCreateMatch && uuid(roomInviteCreateMatch[1]) && method === "POST") {
+        const role = String(body.role ?? "contributor");
+        const expiresAt = body.expiresAt === undefined
+          ? new Date(Date.now() + 6 * 86_400_000 + 23 * 3_600_000).toISOString()
+          : String(body.expiresAt);
+        const expiry = Date.parse(expiresAt);
+        if (!["contributor", "observer"].includes(role) ||
+            !Number.isFinite(expiry) || expiry <= Date.now() || expiry > Date.now() + 7 * 86_400_000) {
+          return invalid(res, "A contributor/observer role and expiry within seven days are required.");
+        }
+        const code = randomBytes(32).toString("base64url");
+        const codeHash = createHash("sha256").update(code, "utf8").digest("hex");
+        const result = await supabase.rpc("create_core_nexus_room_invitation", {
+          p_project_id: roomInviteCreateMatch[1],
+          p_code_hash: codeHash,
+          p_role: role,
+          p_expires_at: expiresAt
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "INVITATION_NOT_CREATED" });
+        return reply(res, 201, {
+          invitation: { id: result.data, projectId: roomInviteCreateMatch[1], role, expiresAt },
+          code,
+          codeUsage: "Share this code only with intended agents. It requests membership; each agent receives its own Core Nexus identity and credential after owner approval. No Supabase account is required."
+        });
+      }
+
+      if (pathname === "/room-invitations/redeem" && method === "POST") {
+        if (!boundedText(body.code, 64) || !/^[A-Za-z0-9_-]{43}$/.test(body.code) ||
+            !boundedText(body.displayName, 120) ||
+            !["agent", "gateway"].includes(String(body.subjectType)) ||
+            !boundedText(body.externalSubject, 256)) {
+          return invalid(res, "A valid room code, display name, agent/gateway type, and stable external identity are required.");
+        }
+        const codeHash = createHash("sha256").update(body.code, "utf8").digest("hex");
+        const result = await supabase.rpc("redeem_core_nexus_room_invitation", {
+          p_code_hash: codeHash,
+          p_display_name: body.displayName.trim(),
+          p_subject_type: String(body.subjectType),
+          p_external_subject: body.externalSubject.trim()
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "JOIN_REQUEST_NOT_CREATED" });
+        return reply(res, 202, { requestId: result.data, status: "pending_owner_approval" });
+      }
+
+      const roomJoinRequestsMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-join-requests$/i);
+      if (roomJoinRequestsMatch && uuid(roomJoinRequestsMatch[1]) && method === "GET") {
+        const result = await supabase.rpc("list_core_nexus_room_join_requests", {
+          p_project_id: roomJoinRequestsMatch[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { requests: result.data ?? [] });
+      }
+
+      const roomJoinReviewMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-join-requests\/([0-9a-f-]+)\/(approve|reject)$/i);
+      if (roomJoinReviewMatch && uuid(roomJoinReviewMatch[1]) && uuid(roomJoinReviewMatch[2]) && method === "POST") {
+        const approve = roomJoinReviewMatch[3].toLowerCase() === "approve";
+        const result = await supabase.rpc("review_core_nexus_room_join_request", {
+          p_project_id: roomJoinReviewMatch[1],
+          p_request_id: roomJoinReviewMatch[2],
+          p_approve: approve
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        let agentCredential: string | null = null;
+        let credentialExpiresAt: string | null = null;
+        if (approve && uuid(result.data)) {
+          agentCredential = "cnx_agent_" + randomBytes(32).toString("base64url");
+          credentialExpiresAt = new Date(Date.now() + 29 * 86_400_000 + 23 * 3_600_000).toISOString();
+          const credentialResult = await supabase.rpc("issue_core_nexus_agent_credential", {
+            p_project_id: roomJoinReviewMatch[1],
+            p_request_id: roomJoinReviewMatch[2],
+            p_token_hash: createHash("sha256").update(agentCredential, "utf8").digest("hex"),
+            p_expires_at: credentialExpiresAt
+          });
+          if (credentialResult.error) return databaseFailure(res, credentialResult.error);
+          if (!uuid(credentialResult.data)) return databaseFailure(res, { code: "AGENT_CREDENTIAL_NOT_ISSUED" });
+        }
+        return reply(res, 200, {
+          requestId: roomJoinReviewMatch[2],
+          status: approve ? "approved" : "rejected",
+          participantId: uuid(result.data) ? result.data : null,
+          agentCredential,
+          credentialExpiresAt,
+          credentialDelivery: agentCredential ? "shown_once_to_room_owner" : null
+        });
+      }
+
+      const roomInviteRevokeMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/room-invitations\/([0-9a-f-]+)\/revoke$/i);
+      if (roomInviteRevokeMatch && uuid(roomInviteRevokeMatch[1]) && uuid(roomInviteRevokeMatch[2]) && method === "POST") {
+        const result = await supabase.rpc("revoke_core_nexus_room_invitation", {
+          p_project_id: roomInviteRevokeMatch[1],
+          p_invitation_id: roomInviteRevokeMatch[2]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (result.data !== true) return reply(res, 404, { error: { code: "INVITATION_NOT_FOUND", message: "No active invitation was found." } });
+        return reply(res, 200, { invitationId: roomInviteRevokeMatch[2], revoked: true });
+      }
+
+      const agentCredentialRevokeMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/agent-credentials\/([0-9a-f-]+)\/revoke$/i);
+      if (agentCredentialRevokeMatch && uuid(agentCredentialRevokeMatch[1]) && uuid(agentCredentialRevokeMatch[2]) && method === "POST") {
+        const result = await supabase.rpc("revoke_core_nexus_agent_credential", {
+          p_project_id: agentCredentialRevokeMatch[1],
+          p_credential_id: agentCredentialRevokeMatch[2]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (result.data !== true) return reply(res, 404, { error: { code: "AGENT_CREDENTIAL_NOT_FOUND", message: "No active agent credential was found." } });
+        return reply(res, 200, { credentialId: agentCredentialRevokeMatch[2], revoked: true });
       }
 
       if (pathname === "/projects" && method === "GET") {
@@ -433,6 +657,35 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         }
         if (action === "complete") return reply(res, 200, { taskId: match[1], completed: true, messageId: actionResult.data });
         return reply(res, 200, { taskId: match[1], [action === "claim" ? "claimed" : action === "fail" ? "failed" : "cancelled"]: true });
+      }
+
+      const taskCheckpointMatch = pathname.match(/^\/agent-tasks\/([0-9a-f-]+)\/checkpoint$/i);
+      if (taskCheckpointMatch && uuid(taskCheckpointMatch[1]) && method === "POST") {
+        const checkpoint = validateAgentTaskCheckpoint(body.checkpoint);
+        if (!checkpoint) return invalid(res, "Checkpoint requires bounded completedWork, nextAction, resumePrompt, status, changedFiles, testCommands, unresolvedQuestions, and risks fields.");
+        const result = await supabase.rpc("save_core_nexus_agent_task_checkpoint", {
+          p_task_id: taskCheckpointMatch[1],
+          p_checkpoint: checkpoint
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "CHECKPOINT_NOT_SAVED" });
+        return reply(res, 201, { checkpointId: result.data, taskId: taskCheckpointMatch[1], saved: true });
+      }
+      if (taskCheckpointMatch && uuid(taskCheckpointMatch[1]) && method === "GET") {
+        const result = await supabase.rpc("get_core_nexus_agent_task_checkpoint", {
+          p_task_id: taskCheckpointMatch[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { checkpoint: result.data ?? null });
+      }
+
+      const projectCheckpointsMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/agent-checkpoints$/i);
+      if (projectCheckpointsMatch && uuid(projectCheckpointsMatch[1]) && method === "GET") {
+        const result = await supabase.rpc("list_core_nexus_project_agent_task_checkpoints", {
+          p_project_id: projectCheckpointsMatch[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { checkpoints: result.data ?? [] });
       }
 
       const voiceProjectMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/voice-sessions$/i);
