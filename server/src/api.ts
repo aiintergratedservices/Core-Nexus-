@@ -307,7 +307,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       if (roomInviteCreateMatch && uuid(roomInviteCreateMatch[1]) && method === "POST") {
         const role = String(body.role ?? "contributor");
         const expiresAt = body.expiresAt === undefined
-          ? new Date(Date.now() + 7 * 86_400_000).toISOString()
+          ? new Date(Date.now() + 6 * 86_400_000 + 23 * 3_600_000).toISOString()
           : String(body.expiresAt);
         const expiry = Date.parse(expiresAt);
         if (!["contributor", "observer"].includes(role) ||
@@ -372,7 +372,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         let credentialExpiresAt: string | null = null;
         if (approve && uuid(result.data)) {
           agentCredential = "cnx_agent_" + randomBytes(32).toString("base64url");
-          credentialExpiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+          credentialExpiresAt = new Date(Date.now() + 29 * 86_400_000 + 23 * 3_600_000).toISOString();
           const credentialResult = await supabase.rpc("issue_core_nexus_agent_credential", {
             p_project_id: roomJoinReviewMatch[1],
             p_request_id: roomJoinReviewMatch[2],
