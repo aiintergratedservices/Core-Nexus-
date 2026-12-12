@@ -68,7 +68,7 @@ Never put a Supabase service-role key in Android, a browser, or this API. Apply 
 
 ## Open repository work
 
-- #34: responsive public alpha landing page; open PR, not yet merged at this handoff.
+- #34: responsive public alpha landing page is merged. Vercel preview root/favicon/robots/sitemap returned HTTP 200; the proposed production alias `core-nexus-neon.vercel.app` currently returns 404 and is not ready to advertise as a live production site.
 - Dependabot PRs #21–#26 and #28–#32: review individually. Major Kotlin, TypeScript, Vercel runtime, Supabase SDK, and GitHub Action updates must pass the complete relevant CI before merging. Do not treat automation as compatibility proof.
 
 ## Highest-value next engineering steps
