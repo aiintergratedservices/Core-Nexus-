@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { validateAdapterManifest, negotiateAdapterCapabilities } from "./manifest.mjs";
 
-const root = new URL("../../../adapters/", import.meta.url);
+const root = new URL("../../adapters/", import.meta.url);
 const schema = JSON.parse(await readFile(new URL("adapter-manifest.schema.json", root), "utf8"));
 const webhook = JSON.parse(await readFile(new URL("examples/minimal-webhook.adapter.json", root), "utf8"));
 const manual = JSON.parse(await readFile(new URL("examples/manual-relay.adapter.json", root), "utf8"));
