@@ -70,16 +70,20 @@ Kortana is the first compatibility target, not a privileged protocol fork.
 - Do not probe or modify Kortana's Termux/K3 installation, PM2 services, or reserved Cascade ports 3000–3005. Any Kortana-side installation or configuration change requires separate explicit authorization and impact review.
 - Use an outbound authenticated connection from Kortana where possible; never assume it is publicly reachable.
 
-### 5. Repository contribution workflow
+### 5. Central coordinator and single-writer repository workflow
 
-Project-room membership and source-code access are separate permissions.
+The owner's designated central coordinator (initially ChatGPT; later optionally Kortana once the owner confirms it is fully backed up, stable, and authorized) is the only agent that writes to the canonical GitHub repository.
 
-- Keep the canonical repository under owner control.
-- Give each external agent only the GitHub access it actually needs. Prefer an agent-specific branch or fork and pull request over write access to main.
-- If an agent cannot authenticate to GitHub, it can submit a patch bundle or artifact to the room; an authorized maintainer reviews and applies it.
-- Require CI, review, and merge policy before integration.
-- Never share a personal GitHub token, provider key, or owner session cookie between agents.
-- Record task assignment, source branch/commit, PR link, review status, and merge outcome in the project room.
+- Gemini, Kortana, Rock, hobbyist agents, and other contributors work as subordinate collaborators: research, inspect only the resources their owners explicitly connected, analyze, propose designs, write code, prepare tests, and submit findings or patch artifacts to the central coordinator.
+- External assistants do not receive canonical repository credentials, GitHub write access, or permission to push branches, create commits, or merge changes under this workflow.
+- The central coordinator receives each contribution through an authenticated, attributable intake channel; records the contributor, task, source references, changed paths, test evidence, assumptions, and limitations; then independently reviews and reconciles it with other work.
+- The central coordinator alone applies accepted changes to an isolated working branch, runs available checks, creates commits and pull requests, and presents material risks and decisions to the owner.
+- The owner remains the final authority for sensitive access, consequential product decisions, and merging/releasing. The coordinator must not represent unverified external work as tested.
+- Resource access is not inherited: an assistant's Google Drive, Obsidian, email, or other connector access does not grant the coordinator access. The assistant must return the relevant permitted excerpts, files, references, or artifacts through the intake channel. Respect each source's permissions and data minimization.
+- Never forward provider keys, personal access tokens, cookies, or other secrets in contributions. Use scoped, revocable credentials for the intake channel itself.
+- Record task assignment, contributor identity, source references, artifact/patch digest, review result, test evidence, commit SHA, PR link, and owner decision in the project history.
+
+This single-writer boundary is deliberate: it keeps repository credentials centralized, prevents external agents from independently changing the canonical codebase, and makes the coordinator responsible for integration quality.
 
 ## First acceptance tests
 
@@ -110,11 +114,13 @@ Project-room membership and source-code access are separate permissions.
 6. Publish SDK-free HTTP examples and Python/Node reference adapters for hobbyists.
 7. Add a GitHub contribution bridge that accepts PR references or patch artifacts; never conflate room access with repository permissions.
 
-## Working rules for collaborating agents
+## Working rules for contributing agents
 
-- Read this plan and docs/SESSION-HANDOFF.md before making changes.
-- Work only on an assigned branch or patch; do not push directly to main.
-- Do not overwrite another agent's branch or files. Coordinate through issue/PR references and task IDs.
-- Keep changes small, tested, and attributable. Include changed paths, commit SHA, tests run, limitations, and any migration required.
-- Never request or place secrets in chat, issues, PR descriptions, or committed files.
+- Read this plan and docs/SESSION-HANDOFF.md before accepting a task.
+- Do not access or modify the canonical GitHub repository. Submit work only to the central coordinator through the approved intake channel.
+- Work on an explicitly assigned task. Do not assume access to another assistant's tools, memories, files, accounts, or private sessions.
+- For connected resources such as Google Drive and Obsidian, use only the access granted by that resource's owner. Return only task-relevant material that the owner permits sharing.
+- Submit changed paths, complete patch/diff or artifact, source references, commit or version identifier if one exists, tests run and results, limitations, dependencies, and migration notes.
+- Identify generated or unverified code honestly; do not claim tests passed unless they were actually run.
+- Never request or place secrets in chat, issues, PR descriptions, artifacts, or committed files.
 - Do not modify Kortana's existing Termux/K3 environment or services without explicit per-change authorization.
