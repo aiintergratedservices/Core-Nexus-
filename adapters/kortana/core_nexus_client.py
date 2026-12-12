@@ -21,6 +21,13 @@ _CREDENTIAL = re.compile(r"^cnx_agent_[A-Za-z0-9_-]{43}$")
 _MAX_RESPONSE_BYTES = 512_000
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never forward a room credential to a redirected host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class CoreNexusError(RuntimeError):
     """Sanitized API or transport failure; never includes the credential."""
 
@@ -84,7 +91,7 @@ class CoreNexusRoomClient:
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             # urllib's default TLS certificate validation remains enabled.
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            with urllib.request.build_opener(_NoRedirectHandler()).open(request, timeout=self._timeout) as response:
                 raw = response.read(_MAX_RESPONSE_BYTES + 1)
                 if len(raw) > _MAX_RESPONSE_BYTES:
                     raise CoreNexusError("Core Nexus response exceeded the size limit.")
