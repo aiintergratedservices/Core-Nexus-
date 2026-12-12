@@ -133,6 +133,14 @@ class RoomRuntime(context: Context) {
                 }
             }
         }
+        val succeeded = turns.count { it.result is ProviderResult.Success }
+        convergence.append(
+            ConvergenceEvent(
+                id = UUID.randomUUID().toString(),
+                phase = if (succeeded == turns.size) ConvergencePhase.COMPLETE else ConvergencePhase.ERROR,
+                detail = "Parallel provider run finished: $succeeded of ${turns.size} succeeded"
+            )
+        )
         return turns
     }
 
