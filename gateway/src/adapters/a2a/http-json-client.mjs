@@ -79,10 +79,10 @@ function validateAgentCard(card) {
   return card;
 }
 
-function chooseHttpJsonInterface(card, { allowCrossOriginInterface = false, cardOrigin } = {}) {
+function chooseHttpJsonInterface(card, { allowCrossOriginInterface = false, cardOrigin, allowLoopbackHttp = false } = {}) {
   for (const entry of card.supportedInterfaces) {
     if (entry?.protocolBinding !== "HTTP+JSON" || entry.protocolVersion !== A2A_VERSION) continue;
-    const url = safeRemoteUrl(entry.url);
+    const url = safeRemoteUrl(entry.url, { allowLoopbackHttp });
     if (!allowCrossOriginInterface && cardOrigin && url.origin !== cardOrigin) {
       throw new Error("A2A interface origin differs from the Agent Card origin; explicit cross-origin approval is required");
     }
@@ -169,7 +169,7 @@ export class A2AHttpJsonClient {
   }
 
   async #request(path, { method = "GET", body, signal } = {}) {
-    const url = new URL(path, this.baseUrl.toString().endsWith("/") ? this.baseUrl : new URL(this.baseUrl.toString() + "/"));
+    const base = new URL(this.baseUrl.toString().endsWith("/") ? this.baseUrl.toString() : this.baseUrl.toString() + "/");\n    const url = new URL("./" + path.replace(/^\\/+/, ""), base);
     safeRemoteUrl(url.toString(), { allowLoopbackHttp: this.baseUrl.protocol === "http:" });
     const controller = new AbortController();
     const abort = () => controller.abort(signal?.reason);
