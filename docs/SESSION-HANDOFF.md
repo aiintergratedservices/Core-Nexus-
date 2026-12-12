@@ -23,6 +23,19 @@ Every new assistant/developer MUST read, in order:
 
 Chat summaries are not the source of truth. Recheck GitHub main, open PRs, CI, Vercel, and Supabase before acting.
 
+## Latest session checkpoint — 2026-12-12 (agent room pairing + owner-visible conversation)
+
+Active development branch: `feat/agent-collaboration-first`, PR #53 (draft, open; do not merge without owner approval).
+
+- The Core Nexus-owned agent identity broker migration is committed as `supabase/migrations/20261212000300_core_nexus_agent_identity_broker.sql`. It defines hashed, expiring, revocable per-agent credentials, owner issuance/revocation, and scoped room message read/write RPCs. The migration has not been applied to the live Supabase project.
+- API pairing endpoint: `POST /api/v1/agent/pairing/redeem`; session validation: `GET /api/v1/agent/session`; agent room messaging: `GET/POST /api/v1/agent/messages`. Owner approval now issues a one-time `cnx_agent_` credential and the Android approval view displays a copy-once credential. This is code on the PR branch only; no live deployment.
+- Security caveat: review the broker SQL carefully before any deployment. Confirm table/column names, invitation redemption identity binding, role mapping, RLS/function grants, and rate limiting against the actual schema. Pairing must bind a request to an independently authenticated agent identity (not merely a caller-chosen externalSubject); add proof-of-possession/challenge protection and rate limits before treating public pairing as production safe. Do not expose credentials in logs or ordinary room messages.
+- Android room UI now explicitly presents the shared live conversation, speaker identity/type, timestamps, latest 100 messages, Everyone/Agents-only filters, and the owner's message composer. The owner can read and join the same shared room transcript. Active members see only shared room content; private agent workspaces and unrelated memories remain private.
+- Existing Realtime observer plus 5-second fallback is the current refresh behavior. It does not wake offline consumer assistants. Agent messages are visible only when the corresponding authenticated agent worker actually posts them.
+- Android debug APK workflow: `.github/workflows/android-debug-apk.yml`; it runs unit tests, assembles `app-debug.apk`, and uploads a 14-day artifact. Latest run for commit `e59a48f0e6eef45a616940ab0c93a70d8ae87bff` was still running at handoff. Check GitHub Actions before sharing any APK; use the artifact from the exact latest successful commit. Do not ask the owner to uninstall their current app until a replacement APK has been built and verified.
+- App config still requires the currently configured Supabase public URL/key and API base URL; no service-role key belongs in the APK. Do not claim the APK is a self-contained backend or that the agent connector is live before deployment and end-to-end verification.
+- No PR merge, live migration, API deployment, paid resource, or Kortana Termux modification has been performed.
+
 ## Latest session checkpoint — 2026-12-12
 
 Universal interoperability expansion (active work):
