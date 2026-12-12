@@ -480,3 +480,112 @@ test("project members can list the shared agent task queue", async () => {
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { tasks: taskRows });
 });
+
+
+test("room invitation creation returns a one-time code and stores only its SHA-256 hash", async () => {
+  const { createHash } = await import("node:crypto");
+  let rpcArgs: any;
+  const invitationId = "66666666-6666-4666-8666-666666666666";
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        assert.equal(name, "create_core_nexus_room_invitation");
+        rpcArgs = args;
+        return { data: invitationId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request(
+    "POST",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/room-invitations",
+    { authorization: "Bearer user-jwt" },
+    { role: "contributor" }
+  ), res);
+  assert.equal(state.status, 201);
+  const body = state.body as any;
+  assert.equal(body.invitation.id, invitationId);
+  assert.match(body.code, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(rpcArgs.p_code_hash, createHash("sha256").update(body.code).digest("hex"));
+  assert.equal(JSON.stringify(body).includes(rpcArgs.p_code_hash), false);
+});
+
+test("room invitation redemption hashes the code and creates only a pending approval request", async () => {
+  const { createHash } = await import("node:crypto");
+  const code = "A".repeat(43);
+  const requestId = "77777777-7777-4777-8777-777777777777";
+  let rpcArgs: any;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        assert.equal(name, "redeem_core_nexus_room_invitation");
+        rpcArgs = args;
+        return { data: requestId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/room-invitations/redeem", { authorization: "Bearer owner-jwt" }, {
+    code, displayName: "Gemini", subjectType: "agent", externalSubject: "gemini-agent-01"
+  }), res);
+  assert.equal(state.status, 202);
+  assert.deepEqual(state.body, { requestId, status: "pending_owner_approval" });
+  assert.equal(rpcArgs.p_code_hash, createHash("sha256").update(code).digest("hex"));
+  assert.equal(rpcArgs.p_external_subject, "gemini-agent-01");
+});
+
+test("room invitation redemption rejects malformed codes and unsupported participant types", async () => {
+  let rpcCalled = false;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcCalled = true;
+        return { data: null, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/room-invitations/redeem", { authorization: "Bearer owner-jwt" }, {
+    code: "short", displayName: "Unknown", subjectType: "human", externalSubject: "human-01"
+  }), res);
+  assert.equal(state.status, 400);
+  assert.equal(rpcCalled, false);
+});
+
+test("only the project owner can approve a pending room join request through the review RPC", async () => {
+  const projectId = "44444444-4444-4444-8444-444444444444";
+  const requestId = "77777777-7777-4777-8777-777777777777";
+  const participantId = "88888888-8888-4888-8888-888888888888";
+  let rpcName = "";
+  let rpcArgs: any;
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: any) => {
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        rpcName = name; rpcArgs = args;
+        return { data: participantId, error: null };
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", `/api/v1/projects/${projectId}/room-join-requests/${requestId}/approve`, {
+    authorization: "Bearer owner-jwt"
+  }), res);
+  assert.equal(state.status, 200);
+  assert.equal(rpcName, "review_core_nexus_room_join_request");
+  assert.equal(rpcArgs.p_project_id, projectId);
+  assert.equal(rpcArgs.p_request_id, requestId);
+  assert.equal(rpcArgs.p_approve, true);
+  assert.deepEqual(state.body, { requestId, status: "approved", participantId });
+});
