@@ -6,6 +6,7 @@ on:
       - "api/**"
       - "server/**"
       - "adapters/kortana/**"
+      - "adapters/kortana/**"
       - "package.json"
       - "tsconfig.json"
       - ".github/workflows/hosted-api-ci.yml"
@@ -13,6 +14,7 @@ on:
     paths:
       - "api/**"
       - "server/**"
+      - "adapters/kortana/**"
       - "package.json"
       - "tsconfig.json"
       - ".github/workflows/hosted-api-ci.yml"
