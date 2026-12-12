@@ -49,7 +49,7 @@ test("connects to a real MCP 2026-07-28 server with the official SDK and enforce
   });
   try {
     assert.equal(connector.getProfile().protocolEra, "modern");
-    assert.equal(connector.getProfile().protocolVersion, "2026-07-28");
+    assert.equal(connector.getProfile().specBaseline, "2026-07-28");
     const { tools } = await connector.listTools();
     assert.deepEqual(tools.map((tool) => tool.name), ["echo-selected-text"]);
     const result = await connector.callTool("echo-selected-text", { text: "owner-selected text" });
