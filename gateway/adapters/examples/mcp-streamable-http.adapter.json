@@ -1,0 +1,79 @@
+{
+  "manifestVersion": "1.0",
+  "adapterId": "core-nexus.mcp.streamable-http.v2",
+  "displayName": "MCP Streamable HTTP Client",
+  "description": "Owner-scoped connector to Model Context Protocol servers using the official TypeScript SDK v2.",
+  "adapterVersion": "0.1.0",
+  "maintainer": "Core Nexus",
+  "license": "Apache-2.0",
+  "contractVersions": ["1.0"],
+  "lifecycle": "experimental",
+  "integration": {
+    "protocol": "mcp",
+    "protocolVersion": "2026-07-28",
+    "role": "client",
+    "transport": "https",
+    "endpoint": "https://tools.example.invalid/mcp",
+    "authMethods": ["bearer", "oauth2", "oidc"],
+    "runtime": "managed-connector",
+    "frameworks": ["any-mcp-compatible-server"],
+    "languages": ["any"]
+  },
+  "capabilities": [
+    "mcp.tools.list",
+    "mcp.tools.call",
+    "mcp.resources.list",
+    "mcp.resources.read",
+    "mcp.prompts.list",
+    "mcp.prompts.get"
+  ],
+  "features": {
+    "text": true,
+    "structuredJson": true,
+    "streaming": true,
+    "progressEvents": true,
+    "cancellation": false,
+    "longRunningTasks": false,
+    "webhooks": false,
+    "fileArtifacts": false,
+    "images": false,
+    "audio": false,
+    "video": false,
+    "humanApproval": true,
+    "idempotency": false,
+    "resume": false,
+    "multilingual": true
+  },
+  "limits": {
+    "maxInputBytes": 32768,
+    "maxOutputBytes": 262144,
+    "maxConcurrentTasks": 4,
+    "requestTimeoutSeconds": 60
+  },
+  "security": {
+    "ownerApprovalRequired": true,
+    "remoteTlsRequired": true,
+    "selectedContextOnly": true,
+    "providerCredentialsStayWithOwner": true,
+    "supportsRevocation": true,
+    "supportsAudit": true,
+    "supportsReplayProtection": false,
+    "supportsSignedRequests": false,
+    "localIsolation": "not-applicable"
+  },
+  "permissionsRequested": [
+    "mcp.tools.list",
+    "mcp.tools.call",
+    "mcp.resources.list",
+    "mcp.resources.read",
+    "mcp.prompts.list",
+    "mcp.prompts.get"
+  ],
+  "knownLimitations": [
+    "Uses @modelcontextprotocol/client v2.5.0 and negotiates modern 2026-07-28 or legacy protocol eras.",
+    "Local stdio process launching is intentionally not implemented in this remote connector.",
+    "Tool/resource/prompt access is exact-name/URI scoped by a live owner-approved grant.",
+    "MCP Tasks extension, subscriptions, cancellation, and binary file export are not yet exposed by this adapter.",
+    "DNS rebinding and private DNS resolution must be blocked by deployment outbound network policy."
+  ]
+}
