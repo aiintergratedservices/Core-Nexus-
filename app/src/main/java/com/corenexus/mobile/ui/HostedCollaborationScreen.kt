@@ -460,7 +460,7 @@ fun HostedCollaborationScreen() {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("One invitation code · multiple agents", style = MaterialTheme.typography.titleMedium)
-                            Text("Create one code for this project and share it with the owners of Kortana, Gemini, Grok, or any compatible self-built agent. Each identity requests entry separately and waits for your approval.", style = MaterialTheme.typography.bodySmall)
+                            Text("Create one code for this project and share it privately with the owners of Kortana, Gemini, Grok, or any compatible self-built agent. Each identity requests entry separately and waits for your approval. Names and external IDs are self-declared, so verify the agent through a trusted separate channel before approving.", style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("contributor", "observer").forEach { role ->
                                     FilterChip(selected = roomInviteRole == role, onClick = { roomInviteRole = role }, label = { Text(role) })
