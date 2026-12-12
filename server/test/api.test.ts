@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   bearerToken,
@@ -756,4 +757,35 @@ test("Core Nexus agent session validates a per-agent credential without Supabase
   assert.equal(state.status, 200);
   assert.equal((state.body as any).agent.displayName, "Kortana");
   assert.equal(authCalled, false);
+});
+
+
+test("owner approval issues a distinct one-time Core Nexus agent credential", async () => {
+  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
+  const handler = createApiHandler({
+    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
+    createClientImpl: (() => ({
+      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push({ name, args });
+        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
+        if (name === "review_core_nexus_room_join_request") return { data: "33333333-3333-4333-8333-333333333333", error: null };
+        if (name === "issue_core_nexus_agent_credential") return { data: "88888888-8888-4888-8888-888888888888", error: null };
+        throw new Error("Unexpected RPC " + name);
+      }
+    })) as any
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST",
+    "/api/v1/projects/44444444-4444-4444-8444-444444444444/room-join-requests/55555555-5555-4555-8555-555555555555/approve",
+    { authorization: "Bearer owner-jwt" }), res);
+  assert.equal(state.status, 200);
+  const body = state.body as any;
+  assert.equal(body.status, "approved");
+  assert.match(body.agentCredential, /^cnx_agent_[A-Za-z0-9_-]{43}$/);
+  assert.equal(body.credentialDelivery, "shown_once_to_room_owner");
+  const issue = calls.find(call => call.name === "issue_core_nexus_agent_credential");
+  assert.equal(issue?.args?.p_project_id, "44444444-4444-4444-8444-444444444444");
+  assert.equal(issue?.args?.p_request_id, "55555555-5555-4555-8555-555555555555");
+  assert.equal(issue?.args?.p_token_hash, createHash("sha256").update(body.agentCredential).digest("hex"));
 });
