@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Core Nexus">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#62e6dc"/>
+      <stop offset="1" stop-color="#8ba8ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="#111a2b"/>
+  <path d="M13 20 L31 32 L51 17 M13 44 L31 32 L51 47" fill="none" stroke="url(#g)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="13" cy="20" r="5" fill="#8ba8ff"/>
+  <circle cx="13" cy="44" r="5" fill="#8ba8ff"/>
+  <circle cx="51" cy="17" r="5" fill="#62e6dc"/>
+  <circle cx="51" cy="47" r="5" fill="#62e6dc"/>
+  <circle cx="31" cy="32" r="8" fill="#f5c96a" stroke="#fff0c5" stroke-width="1.5"/>
+</svg>
