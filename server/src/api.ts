@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { createHash, randomBytes } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 type JsonRecord = Record<string, unknown>;
@@ -188,6 +189,89 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         if (result.error) return databaseFailure(res, result.error);
         if (!uuid(result.data)) return databaseFailure(res, { code: "GATEWAY_PARTICIPANT_NOT_READY" });
         return reply(res, 201, { participantId: result.data, registered: true });
+      }
+
+      const roomInviteCreateMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-invitations$/i);
+      if (roomInviteCreateMatch && uuid(roomInviteCreateMatch[1]) && method === "POST") {
+        const role = String(body.role ?? "contributor");
+        const expiresAt = body.expiresAt === undefined
+          ? new Date(Date.now() + 7 * 86_400_000).toISOString()
+          : String(body.expiresAt);
+        const expiry = Date.parse(expiresAt);
+        if (!["contributor", "observer"].includes(role) ||
+            !Number.isFinite(expiry) || expiry <= Date.now() || expiry > Date.now() + 7 * 86_400_000) {
+          return invalid(res, "A contributor/observer role and expiry within seven days are required.");
+        }
+        const code = randomBytes(32).toString("base64url");
+        const codeHash = createHash("sha256").update(code, "utf8").digest("hex");
+        const result = await supabase.rpc("create_core_nexus_room_invitation", {
+          p_project_id: roomInviteCreateMatch[1],
+          p_code_hash: codeHash,
+          p_role: role,
+          p_expires_at: expiresAt
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "INVITATION_NOT_CREATED" });
+        return reply(res, 201, {
+          invitation: { id: result.data, projectId: roomInviteCreateMatch[1], role, expiresAt },
+          code,
+          codeUsage: "Share this code with intended agents. It only requests membership; each identity requires owner approval and uses its own authenticated account."
+        });
+      }
+
+      if (pathname === "/room-invitations/redeem" && method === "POST") {
+        if (!boundedText(body.code, 64) || !/^[A-Za-z0-9_-]{43}$/.test(body.code) ||
+            !boundedText(body.displayName, 120) ||
+            !["agent", "gateway"].includes(String(body.subjectType)) ||
+            !boundedText(body.externalSubject, 256)) {
+          return invalid(res, "A valid room code, display name, agent/gateway type, and stable external identity are required.");
+        }
+        const codeHash = createHash("sha256").update(body.code, "utf8").digest("hex");
+        const result = await supabase.rpc("redeem_core_nexus_room_invitation", {
+          p_code_hash: codeHash,
+          p_display_name: body.displayName.trim(),
+          p_subject_type: String(body.subjectType),
+          p_external_subject: body.externalSubject.trim()
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "JOIN_REQUEST_NOT_CREATED" });
+        return reply(res, 202, { requestId: result.data, status: "pending_owner_approval" });
+      }
+
+      const roomJoinRequestsMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-join-requests$/i);
+      if (roomJoinRequestsMatch && uuid(roomJoinRequestsMatch[1]) && method === "GET") {
+        const result = await supabase.rpc("list_core_nexus_room_join_requests", {
+          p_project_id: roomJoinRequestsMatch[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { requests: result.data ?? [] });
+      }
+
+      const roomJoinReviewMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-join-requests\\/([0-9a-f-]+)\\/(approve|reject)$/i);
+      if (roomJoinReviewMatch && uuid(roomJoinReviewMatch[1]) && uuid(roomJoinReviewMatch[2]) && method === "POST") {
+        const approve = roomJoinReviewMatch[3].toLowerCase() === "approve";
+        const result = await supabase.rpc("review_core_nexus_room_join_request", {
+          p_project_id: roomJoinReviewMatch[1],
+          p_request_id: roomJoinReviewMatch[2],
+          p_approve: approve
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, {
+          requestId: roomJoinReviewMatch[2],
+          status: approve ? "approved" : "rejected",
+          participantId: uuid(result.data) ? result.data : null
+        });
+      }
+
+      const roomInviteRevokeMatch = pathname.match(/^\\/projects\\/([0-9a-f-]+)\\/room-invitations\\/([0-9a-f-]+)\\/revoke$/i);
+      if (roomInviteRevokeMatch && uuid(roomInviteRevokeMatch[1]) && uuid(roomInviteRevokeMatch[2]) && method === "POST") {
+        const result = await supabase.rpc("revoke_core_nexus_room_invitation", {
+          p_project_id: roomInviteRevokeMatch[1],
+          p_invitation_id: roomInviteRevokeMatch[2]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (result.data !== true) return reply(res, 404, { error: { code: "INVITATION_NOT_FOUND", message: "No active invitation was found." } });
+        return reply(res, 200, { invitationId: roomInviteRevokeMatch[2], revoked: true });
       }
 
       if (pathname === "/projects" && method === "GET") {
