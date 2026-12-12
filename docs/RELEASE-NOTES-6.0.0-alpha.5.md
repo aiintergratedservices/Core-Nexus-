@@ -55,6 +55,7 @@
 - #18 — provider/security tests, contributor policies, CodeQL, and alpha documentation.
 - #27 — OpenAI/Anthropic/Gemini direct-provider fallback and secure key management.
 - #33 — parallel live multi-provider orchestration.
+- #34 — static alpha landing page, favicon, robots policy, and sitemap (public preview build; production alias not yet configured).
 
 ## Product and privacy commitments
 
