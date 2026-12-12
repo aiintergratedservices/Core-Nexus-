@@ -1,0 +1,64 @@
+{
+  "manifestVersion": "1.0",
+  "adapterId": "core-nexus.a2a.http-json.v1",
+  "displayName": "A2A 1.0 HTTP+JSON Client",
+  "description": "Outbound Core Nexus connector for A2A 1.0 agents using the HTTP+JSON binding.",
+  "adapterVersion": "0.1.0",
+  "maintainer": "Core Nexus",
+  "license": "Apache-2.0",
+  "contractVersions": ["1.0"],
+  "lifecycle": "experimental",
+  "integration": {
+    "protocol": "a2a",
+    "protocolVersion": "1.0",
+    "role": "client",
+    "transport": "https",
+    "endpoint": "https://agent.example.invalid/a2a/v1",
+    "authMethods": ["bearer"],
+    "runtime": "managed-connector",
+    "frameworks": ["any-a2a-1.0-compatible-agent"],
+    "languages": ["any"]
+  },
+  "capabilities": ["agent.invoke.text"],
+  "features": {
+    "text": true,
+    "structuredJson": false,
+    "streaming": false,
+    "progressEvents": false,
+    "cancellation": true,
+    "longRunningTasks": true,
+    "webhooks": false,
+    "fileArtifacts": false,
+    "images": false,
+    "audio": false,
+    "video": false,
+    "humanApproval": true,
+    "idempotency": false,
+    "resume": false,
+    "multilingual": true
+  },
+  "limits": {
+    "maxInputBytes": 65536,
+    "maxOutputBytes": 1048576,
+    "maxConcurrentTasks": 2,
+    "requestTimeoutSeconds": 15
+  },
+  "security": {
+    "ownerApprovalRequired": true,
+    "remoteTlsRequired": true,
+    "selectedContextOnly": true,
+    "providerCredentialsStayWithOwner": true,
+    "supportsRevocation": true,
+    "supportsAudit": true,
+    "supportsReplayProtection": false,
+    "supportsSignedRequests": false,
+    "localIsolation": "not-applicable"
+  },
+  "permissionsRequested": ["agent.invoke.text"],
+  "knownLimitations": [
+    "Outbound A2A 1.0 HTTP+JSON only; JSON-RPC and gRPC bindings are not yet implemented.",
+    "Streaming, file/media transfer, push notifications, and OAuth token acquisition are not yet implemented.",
+    "A2A Agent Card signatures require a caller-supplied verifier; unsigned cards require explicit owner approval.",
+    "DNS rebinding protection must be enforced by the deployment's outbound network policy."
+  ]
+}
