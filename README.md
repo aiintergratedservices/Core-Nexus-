@@ -86,6 +86,7 @@ Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`]
 - [Universal agent interoperability architecture](docs/UNIVERSAL-AGENT-INTEROPERABILITY.md)
 - [Python gateway SDK (alpha)](gateway/python/README.md)
 - [Adapter manifests and conformance](gateway/adapters/README.md)
+- [MCP Streamable HTTP adapter (alpha)](gateway/src/adapters/mcp/README.md)
 - [Universal agent interoperability architecture and compatibility matrix](docs/UNIVERSAL-AGENT-INTEROPERABILITY.md)
 - [Kortana gateway integration](docs/KORTANA-GATEWAY-INTEGRATION.md)
 - [Collective security model](docs/COLLECTIVE-SECURITY.md)
