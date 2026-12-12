@@ -807,6 +807,10 @@ test("nested Vercel API dispatch restores the original route and preserves clien
     "/api/v1/agent/session?cursor=abc"
   );
   assert.equal(
+    resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=agent/session/"),
+    "/api/v1/agent/session"
+  );
+  assert.equal(
     resolveApiDispatchUrl("/api/v1/dispatch?__cnx_internal_route=projects/11111111-1111-4111-8111-111111111111/messages"),
     "/api/v1/projects/11111111-1111-4111-8111-111111111111/messages"
   );
