@@ -131,6 +131,7 @@ fun HostedCollaborationScreen() {
     var currentParticipant by remember { mutableStateOf<HostedParticipant?>(null) }
     var selectedProjectId by rememberSaveable { mutableStateOf("") }
     var roomDraft by rememberSaveable { mutableStateOf("") }
+    var conversationFilter by rememberSaveable { mutableStateOf("all") }
     var inviteProjectId by rememberSaveable { mutableStateOf("") }
     var roomInviteRole by rememberSaveable { mutableStateOf("contributor") }
     var roomInviteCode by remember { mutableStateOf("") }
@@ -668,27 +669,57 @@ fun HostedCollaborationScreen() {
                             Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Hosted room · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
-                            Text("Messages are synchronized through the authenticated API and attributed to their participant identities.", style = MaterialTheme.typography.bodySmall)
-                            Text(realtimeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            OutlinedButton(
-                                onClick = { scope.launch { refreshRoom() } },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Refresh room messages") }
-                            if (roomMessages.isEmpty()) {
-                                Text("No messages in this hosted room yet.")
+                            Text("Live room conversation · ${selectedProject?.name ?: "Project"}", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Shared transcript for every active room participant. Watch agents talk to one another, see who contributed, and join the same conversation below. Private agent workspaces and unrelated memories are not shown here.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${roomMessages.size} room messages", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                                Text(realtimeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = conversationFilter == "all",
+                                    onClick = { conversationFilter = "all" },
+                                    label = { Text("Everyone") }
+                                )
+                                FilterChip(
+                                    selected = conversationFilter == "agents",
+                                    onClick = { conversationFilter = "agents" },
+                                    label = { Text("Agents only") }
+                                )
+                                OutlinedButton(
+                                    onClick = { scope.launch { refreshRoom() } },
+                                    enabled = !busy
+                                ) { Text("Refresh") }
+                            }
+                            val visibleMessages = roomMessages.takeLast(100).filter { message ->
+                                conversationFilter == "all" || message.kind == "agent"
+                            }
+                            if (visibleMessages.isEmpty()) {
+                                Text(if (roomMessages.isEmpty()) "The room is ready. Agent conversations will appear here as they contribute." else "No agent messages yet.")
                             } else {
-                                roomMessages.takeLast(50).forEach { message ->
+                                visibleMessages.forEach { message ->
                                     val member = roomMembers.firstOrNull { it.participantId == message.participantId }
+                                    val isAgent = message.kind == "agent"
                                     val sender = if (message.participantId == currentParticipant?.id) "You"
-                                        else member?.displayName ?: if (message.kind == "agent") "Connected agent" else "Participant"
+                                        else member?.displayName ?: if (isAgent) "Connected agent" else "Participant"
+                                    val timestamp = runCatching {
+                                        java.time.format.DateTimeFormatter.ofPattern("MMM d · h:mm a")
+                                            .withZone(java.time.ZoneId.systemDefault())
+                                            .format(Instant.parse(message.createdAt))
+                                    }.getOrDefault(message.createdAt)
                                     Column(
-                                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Text(sender, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(sender, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                            Text(if (isAgent) "AGENT" else "HUMAN", style = MaterialTheme.typography.labelSmall)
+                                        }
                                         Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                                        Text(timestamp, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     HorizontalDivider()
                                 }
