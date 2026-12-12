@@ -39,6 +39,14 @@ Build one canonical internal task/event model and translate at the edges. Every 
 
 A2A and MCP are complementary, not competing: A2A is agent-to-agent task delegation; MCP is primarily agent-to-tool/resource interaction. Keep their semantics distinct. Validate current protocol revisions and versions at implementation time, not from a stale hard-coded assumption.
 
+### Current standards baselines (verified 2026-12-11)
+
+Treat protocol versions as negotiated compatibility, not permanent constants. The adapter registry must preserve explicit version support and never silently downgrade away required features.
+
+- **A2A:** the current released specification is **1.0.0**. Its Agent Card discovery URI is `/.well-known/agent-card.json`; clients select the first supported interface in the card's declared preference order and send the `A2A-Version: 1.0` header. A2A 1.0 defines HTTP+JSON, JSON-RPC, and gRPC bindings, task lifecycle operations, streaming, and optional push notifications. Initial Core Nexus delivery should implement HTTP+JSON first, then JSON-RPC and gRPC with separate conformance coverage. See the [official A2A 1.0 specification](https://a2a-protocol.org/v1.0.0/specification/).
+- **MCP:** the current specification baseline is **2026-07-28**. New Streamable HTTP clients must follow its stateless request model; do not implement the retired initialize/initialized handshake or depend on the old `Mcp-Session-Id` header for this baseline. Requests carry the protocol version and client metadata, and Streamable HTTP uses `Mcp-Method` and `Mcp-Name` routing headers. Tasks are an extension, and authorization now favors Client ID Metadata Documents over Dynamic Client Registration. Use the official maintained SDKs rather than inventing an MCP wire implementation. See the [official MCP 2026-07-28 release notes](https://blog.modelcontextprotocol.io/posts/2026-07-28/).
+- Older deployed A2A/MCP agents remain important. Support them through explicitly versioned compatibility adapters and conformance tests; never claim current-spec compatibility based only on a legacy handshake.
+
 ### Tier 2 — common transports and runtimes
 
 - HTTP/JSON and JSON-RPC 2.0.
