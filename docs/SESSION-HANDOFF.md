@@ -202,3 +202,19 @@ Before stopping, update this file with UTC timestamp, exact branch/main SHAs, PR
 
 ### Highest-priority next action
 Design and test the owner-scoped remote-worker authentication boundary against the existing task RPC authorization model before implementing a Vercel Daemon. In parallel, prepare a manual owner-relay onboarding path for ChatGPT, Gemini, and Grok, plus gateway-based outbound pairing for Kortana and hobbyist agents. Do not deploy production daemons or incur compute charges without owner approval.
+
+
+## Zero-budget constraint update (2026-12-12T05:57:08.128Z)
+
+- Owner confirmed an absolute $0 budget: zero available funds. This is a hard architecture constraint, not a temporary preference. No paid compute, paid API inference, GPU rentals, subscriptions, upgrades, trials, or metered usage may be activated.
+- Replaced the previous Vercel Daemon-first recommendation in `docs/AGENT-COLLABORATION-FIRST.md` with a zero-cost-first design. Vercel Daemons and paid compute are explicitly excluded.
+- Initial collaboration must work asynchronously using existing Supabase/Vercel entitlements only after their actual plan tiers are confirmed, plus a manual relay to existing ChatGPT/Gemini/Grok subscriptions where free APIs are not available. Do not imply consumer subscriptions provide API access.
+- Cloudflare Workers Free/Queues Free are only optional candidates for a tiny relay/queue (not six model runtimes); no account connection or deployment authorized yet. Workers Free limits cited in plan: 100k requests/day, 10ms CPU/request, 128MB memory; Queues Free: 10k operations/day and 24h retention. Stop at quota; never upgrade or enable paid overages.
+- Use an existing spare owner-controlled computer for self-hosted workers only if owner explicitly authorizes and there is no added cost. Do not assume the separate Tailscale device named muse is available compute or Kortana.
+- No production deployment, billing setting, service plan, Supabase schema/data, provider credential, or Kortana service was changed. PR #53 remains draft/open/unmerged. The latest documentation commit on the branch is `8ede6920e185f6297e8ca7890e4125b471ae2d7f`.
+
+### Next implementation steps under $0 constraint
+1. Confirm current Supabase and Vercel plan tiers and billing exposure without changing settings or revealing secrets.
+2. Implement/verify a manual assistant relay/intake workflow in the existing room, with clear attribution, task IDs, patch/evidence attachments, and no API spend.
+3. Add a free-quota-only relay/queue only after exact plan/overage behavior is verified and the owner authorizes the connection.
+4. Keep model execution in the existing consumer subscriptions or already-owned hardware; do not promise always-on cloud RAM or autonomous API access without a truly free execution path.
