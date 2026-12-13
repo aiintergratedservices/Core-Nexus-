@@ -24,7 +24,7 @@ import org.json.JSONObject
  *
  * What changes vs the old repository:
  *   * No Supabase client, no auth-kt, no OTP. Sign-in is email + password
- *     against POST /api/v1/auth/* on the Core Nexus API itself.
+ *     against the /api/v1/auth endpoints on the Core Nexus API itself.
  *   * Sessions are Core Nexus JWTs: a 15-minute access token plus a
  *     30-day rotating refresh token. Tokens live in the same Keystore
  *     AES-GCM encrypted store the old session manager used (new prefs

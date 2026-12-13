@@ -86,10 +86,21 @@ const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
 
 export function generateRecoveryCodes(count: number = RECOVERY_CODE_COUNT): string[] {
   const codes: string[] = [];
+  const alphabetSize = RECOVERY_ALPHABET.length;
+  // Rejection sampling: only use bytes below the largest multiple of the
+  // alphabet size that fits in a byte, so every symbol is equally likely
+  // and no value is favoured. (For this 32-symbol alphabet the limit is
+  // 256, so no byte is ever rejected — the sampling is exact.) The index
+  // is computed by dividing the accepted byte into equal buckets, never
+  // by reducing a crypto-random byte with `%`.
+  const maxValid = Math.floor(256 / alphabetSize) * alphabetSize;
+  const bucket = maxValid / alphabetSize;
   while (codes.length < count) {
     const chars: string[] = [];
-    const bytes = randomBytes(16);
-    for (const byte of bytes) chars.push(RECOVERY_ALPHABET[byte % RECOVERY_ALPHABET.length]);
+    while (chars.length < 16) {
+      const byte = randomBytes(1)[0];
+      if (byte < maxValid) chars.push(RECOVERY_ALPHABET[Math.floor(byte / bucket)]);
+    }
     const code = `${chars.slice(0, 4).join("")}-${chars.slice(4, 8).join("")}-${chars.slice(8, 12).join("")}-${chars.slice(12, 16).join("")}`;
     if (!codes.includes(code)) codes.push(code);
   }
