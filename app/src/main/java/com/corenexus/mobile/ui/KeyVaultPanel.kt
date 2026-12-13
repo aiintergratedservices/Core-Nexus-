@@ -27,6 +27,7 @@ import com.corenexus.mobile.data.SecretVault
 /**
  * Optional direct-provider fallback credential manager.
  * Prefer an owner-controlled personal gateway when available so users do not duplicate keys.
+ * Lives under Settings; the Room screen points here as "Settings > Key Vault".
  */
 @Composable
 fun KeyVaultPanel() {
