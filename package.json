@@ -8,10 +8,13 @@
     "typecheck:api": "tsc --noEmit"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.57.4"
+    "argon2": "^0.41.0",
+    "jose": "^6.0.0",
+    "pg": "^8.13.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.11.0",
     "@vercel/node": "^38.0.0",
     "tsx": "^4.19.2",
     "typescript": "^7.0.2"
