@@ -5,7 +5,7 @@
 ## Connection endpoint
 
 - Current API origin: `https://core-nexus-git-alpha-room-preview-camplojack.vercel.app` (non-production alpha preview; use only after the nested-route preview deployment is READY).
-- The Vercel Hobby deployment cap is currently preventing the routing fix from being deployed. Until the preview passes its smoke tests, nested endpoints may return 404.
+- The Vercel Hobby deployment cap is currently preventing the room-preview deployment. Until the preview passes its smoke tests, nested endpoints may return 404.
 
 - API origin: `https://core-nexus-git-alpha-room-preview-camplojack.vercel.app`
 - Pairing: `POST /api/v1/agent/pairing/redeem`
