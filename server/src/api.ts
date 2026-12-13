@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createHash, randomBytes } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { validateCollaborationSynthesis, validateCritique } from "./collaboration.js";
 
 type JsonRecord = Record<string, unknown>;
 type SupabaseFactory = (url: string, key: string, options?: Record<string, unknown>) => any;
@@ -712,6 +713,99 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         });
         if (result.error) return databaseFailure(res, result.error);
         return reply(res, 200, { checkpoints: result.data ?? [] });
+      }
+
+      // Peer critique + coordinator synthesis (Phase 2, docs/PEER-CRITIQUE-DESIGN.md).
+      // Critiques are submitted by the reviewing agent's owner through the
+      // owner-JWT path, like task claim/complete. Syntheses are saved by
+      // the project owner and approved by the project owner only.
+      const critiqueMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/collaboration\/critiques$/i);
+      if (critiqueMatch && uuid(critiqueMatch[1]) && method === "POST") {
+        const critique = validateCritique({
+          reviewerParticipantId: body.reviewerParticipantId,
+          contributionId: body.contributionMessageId,
+          verdict: body.verdict,
+          comment: body.comment,
+          challengedClaimIds: body.challengedClaimIds ?? [],
+          suggestedRevision: body.suggestedRevision
+        });
+        if (!critique || (body.taskId !== undefined && !uuid(body.taskId))) {
+          return invalid(res, "A critique requires a reviewing agent participant, the contribution message, a verdict, a bounded comment, and challenged claim ids for challenge/needs_evidence verdicts.");
+        }
+        const result = await supabase.rpc("submit_core_nexus_peer_critique", {
+          p_project_id: critiqueMatch[1],
+          p_task_id: uuid(body.taskId) ? body.taskId : null,
+          p_contribution_message_id: critique.contributionId,
+          p_reviewer_participant_id: critique.reviewerParticipantId,
+          p_verdict: critique.verdict,
+          p_comment: critique.comment,
+          p_challenged_claim_ids: critique.challengedClaimIds,
+          p_suggested_revision: critique.suggestedRevision ?? null
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "CRITIQUE_NOT_SAVED" });
+        return reply(res, 201, { critiqueId: result.data, saved: true });
+      }
+      if (critiqueMatch && uuid(critiqueMatch[1]) && method === "GET") {
+        const taskId = new URL(req.url ?? "/", "http://localhost").searchParams.get("taskId");
+        if (taskId !== null && !uuid(taskId)) return invalid(res, "taskId must be a valid UUID when supplied.");
+        const result = await supabase.rpc("list_core_nexus_peer_critiques", {
+          p_project_id: critiqueMatch[1],
+          p_task_id: taskId
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { critiques: result.data ?? [] });
+      }
+
+      const synthesisMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/collaboration\/syntheses$/i);
+      if (synthesisMatch && uuid(synthesisMatch[1]) && method === "POST") {
+        const synthesis = validateCollaborationSynthesis(body.synthesis);
+        if (!synthesis || !uuid(body.coordinatorParticipantId) ||
+            (body.taskId !== undefined && !uuid(body.taskId)) ||
+            body.round !== synthesis.round ||
+            !["draft", "pending_approval"].includes(String(body.status))) {
+          return invalid(res, "A synthesis requires a coordinator participant, a valid round (1-3) matching the synthesis payload, a bounded findings/open-questions payload, and draft or pending_approval status.");
+        }
+        const result = await supabase.rpc("save_core_nexus_collaboration_synthesis", {
+          p_project_id: synthesisMatch[1],
+          p_task_id: uuid(body.taskId) ? body.taskId : null,
+          p_round: synthesis.round,
+          p_coordinator_participant_id: body.coordinatorParticipantId,
+          p_synthesis: synthesis,
+          p_status: String(body.status)
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "SYNTHESIS_NOT_SAVED" });
+        return reply(res, 201, { synthesisId: result.data, status: String(body.status) });
+      }
+      if (synthesisMatch && uuid(synthesisMatch[1]) && method === "GET") {
+        const taskId = new URL(req.url ?? "/", "http://localhost").searchParams.get("taskId");
+        if (taskId !== null && !uuid(taskId)) return invalid(res, "taskId must be a valid UUID when supplied.");
+        const result = await supabase.rpc("list_core_nexus_collaboration_syntheses", {
+          p_project_id: synthesisMatch[1],
+          p_task_id: taskId
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { syntheses: result.data ?? [] });
+      }
+
+      const synthesisReviewMatch = pathname.match(/^\/collaboration\/syntheses\/([0-9a-f-]+)\/(approve|return)$/i);
+      if (synthesisReviewMatch && uuid(synthesisReviewMatch[1]) && method === "POST") {
+        if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 2000)) {
+          return invalid(res, "A review note is limited to 2,000 characters.");
+        }
+        const approve = synthesisReviewMatch[2].toLowerCase() === "approve";
+        const result = await supabase.rpc("review_core_nexus_collaboration_synthesis", {
+          p_synthesis_id: synthesisReviewMatch[1],
+          p_approve: approve,
+          p_note: typeof body.note === "string" ? body.note : null
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        if (!uuid(result.data)) return databaseFailure(res, { code: "SYNTHESIS_NOT_REVIEWED" });
+        return reply(res, 200, {
+          synthesisId: synthesisReviewMatch[1],
+          status: approve ? "approved" : "returned_for_revision"
+        });
       }
 
       const voiceProjectMatch = pathname.match(/^\/projects\/([0-9a-f-]+)\/voice-sessions$/i);

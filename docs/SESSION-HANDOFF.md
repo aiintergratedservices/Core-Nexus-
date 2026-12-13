@@ -1,5 +1,21 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
+## Peer critique + coordinator synthesis — 2026-12-13 04:50 UTC (Dec 12, 22:50 CST)
+
+Branch `feat/peer-critique-synthesis` (from main `9099672`); **no PR opened, no merge** — Donny decides. Phase 2 workstream (blueprint §47, §10/§11/§21/§22).
+
+- **What changed:**
+  - `docs/PEER-CRITIQUE-DESIGN.md` — design first: coordinator planning, multi-agent assignment, independent responses, peer critique, revision rounds (max 3, then human decision), evidence/source tracking, disagreement preservation (no first/most-confident picking, no confidence field), coordinator synthesis with attribution, human approval.
+  - `server/src/collaboration.ts` — pure coordinator logic (no I/O): contribution/critique/evidence/synthesis validators, round-robin review assignment (never self-review), `analyzeRound` claim classification (agreed/contested/uncertain/unsupported), `synthesizeRound` with `approve`/`revise`/`human_decision` recommendation. Opposition counts as unresolved disagreement even without a filed critique (caught by tests, fixed in the same session).
+  - `supabase/migrations/20261212000400_peer_critique_synthesis.sql` — **migration FILE only, NOT applied to any live database.** New tables `peer_critiques` and `collaboration_syntheses` (RLS, no direct grants) + 5 owner-checked `SECURITY DEFINER` RPCs (`submit/list_core_nexus_peer_critique(s)`, `save/review/list_core_nexus_collaboration_synthesis`), audit events, Realtime publication. Critique requires an active `critique` delegation for the task scope; self-review rejected; synthesis save/approve is project-owner only.
+  - `server/src/api.ts` — 6 new owner-JWT endpoints following existing hosted-API patterns: `POST|GET /projects/{id}/collaboration/critiques`, `POST|GET /projects/{id}/collaboration/syntheses`, `POST /collaboration/syntheses/{id}/approve|return`.
+  - `server/test/collaboration.test.ts` — 17 new tests (pure logic + mocked-API routes); `server/README.md` + `server/openapi.yaml` updated.
+- **Tests run (local, this branch):** `npm run typecheck:api` — clean. `npm run test:api` — **53 pass, 0 fail** (36 pre-existing + 17 new). Existing Orchestrator and task-queue code untouched.
+- **Blockers / not done:** Live multi-agent validation is **blocked on the deploy** — no live backend, no live room, no joined agents (see handoff §D). No automatic coordinator worker, no Android critique/synthesis UI, no claim extraction from free text (contributions must carry structured claims). The migration has not been applied to any Supabase project and must be reviewed/applied through the normal deploy step.
+- **Deploy constraint (Donny, Dec 12 22:47 CST):** Vercel free Hobby tier 100 deployments/day already exhausted Dec 12. **No Vercel deploy of any kind was attempted in this session**, and none may be attempted without Donny's explicit approval for that specific deploy. All validation stayed local + CI.
+- **Kortana preservation:** No Termux/K3/PM2 changes; Cascade ports 3000–3005 untouched; no secrets in code, logs, or commits.
+- **Next:** Donny decides on PR/merge; then apply migration 20261212000400 to the dedicated non-production Supabase project, deploy (only with Donny's explicit deploy approval), and run the first live multi-agent critique round in a real room.
+
 ## Current authoritative checkpoint — 2026-12-12 07:36 UTC
 
 This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.

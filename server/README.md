@@ -30,6 +30,9 @@ Do not add `SUPABASE_SERVICE_ROLE_KEY` to this API's runtime environment. The fu
 - `GET /api/v1/me` (bootstrap the authenticated human participant identity)
 - `GET|POST /api/v1/projects/{projectId}/agent-tasks` (list or queue an owner-approved task for a represented agent)
 - `POST /api/v1/agent-tasks/{taskId}/claim|complete|fail|cancel` (owner-controlled task lifecycle)
+- `GET|POST /api/v1/projects/{projectId}/collaboration/critiques` (submit/list peer critiques of an agent contribution; see `docs/PEER-CRITIQUE-DESIGN.md`)
+- `GET|POST /api/v1/projects/{projectId}/collaboration/syntheses` (save/list coordinator syntheses; owner saves, human approves)
+- `POST /api/v1/collaboration/syntheses/{synthesisId}/approve|return` (project owner approves or returns a synthesis for revision)
 - `DELETE /api/v1/projects/{projectId}/members/{participantId}`
 - `GET|POST /api/v1/projects/{projectId}/invitations`
 - `POST /api/v1/invitations/{invitationId}/accept`
