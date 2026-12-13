@@ -2,12 +2,12 @@
 
 **Status source of truth for the 6.0 alpha.** This document distinguishes repository implementation, automated CI evidence, external-service configuration, and features that remain planned.
 
-- Release line: `6.0.0-alpha.5`
+- Release line: `6.0.0-alpha.7`
 - Android package: `com.corenexus.mobile`
-- Android version code: `66`
-- Main revision audited: `c80f1247f78463736a326de5a49564101a4ecd4b`
-- Current Android CI: [run 48904611316](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611316)
-- Current CodeQL: [run 48904611270](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611270)
+- Android version code: `68`
+- Main revision audited: `90996727c0459013638da27213dabd0be801a7bc`
+- Current Android CI: [run 48946734914](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48946734914) (alpha 7 debug APK; recorded in `docs/SESSION-HANDOFF.md`)
+- Full CI (Android, hosted API, gateway, CodeQL) passed on `72a083b` (PR #59, dependency/CI refresh); `9099672` and its parent `1dbd1c2` are docs-only changes above that commit, so the code at the audited revision is the code that passed CI.
 
 ## Android client
 
@@ -53,7 +53,7 @@ The separate local multi-agent demonstration panel still uses deterministic fake
 ### Implemented in the repository
 - Stateless Vercel Node.js API using Supabase Auth to verify bearer JWTs.
 - Database calls use the Supabase public publishable/anon key plus the caller's JWT. The API is designed not to require a service-role key.
-- Supabase migrations for owner identity, project rooms, memberships, invitations, participant attribution, delegation/revocation, audit, voice session/consent, and cross-owner agent tasks.
+- Supabase migrations for owner identity, project rooms, memberships, invitations, participant attribution, delegation/revocation, audit, voice session/consent, and cross-owner agent tasks. **12 migration files define 17 tables** (verified in `supabase/migrations/` on main `9099672`).
 - PostgreSQL RLS and owner-checking RPCs enforce project/task authorization.
 - API endpoints cover project CRUD, messages, members, invitations, delegation/revocation, participant bootstrap, gateway participant registration, safe grant discovery, agent task lifecycle, voice sessions, and per-participant consent retrieval/update.
 - Cross-owner task queue supports bounded task input, exact-purpose active delegation checks, owner-side claim/execute, completion/failure/cancel, expiry, audit, attributed result message, and Supabase Realtime task notifications.
@@ -62,13 +62,21 @@ The separate local multi-agent demonstration panel still uses deterministic fake
 ### Verified CI
 - Hosted API TypeScript type-check and API tests passed on the integration milestone.
 - PostgreSQL 16 base schema/RLS migrations and multi-owner/task-queue security tests passed in isolated CI.
-- Current main Android CI and CodeQL passed on the main revision listed above.
+- Full CI (Android unit tests/debug APK, hosted API, gateway, CodeQL) passed on `72a083b` (PR #59); the audited main revision `9099672` is docs-only above it.
 - CI infrastructure is not a live Supabase environment and does not establish production data/configuration.
 
-### External configuration still missing
-The connected Vercel `core-nexus` project has a successful preview build, but its runtime environment variable list was empty at the latest configuration audit and no Supabase project was attached. The API therefore fails closed with `503 BACKEND_NOT_CONFIGURED` for authenticated collaboration requests until a dedicated non-production Supabase project is connected and `SUPABASE_URL` plus `SUPABASE_PUBLISHABLE_KEY` (or the legacy public anon key) are configured. Do not add a service-role key.
+### External configuration — preview/dev configured, production not configured
+The dedicated non-production Supabase project `alycfvfvxdswcvunpubm` (us-east-2) exists with **all 12 migrations applied** and RLS verified on the invitation/join-request/checkpoint/credential tables (recorded in the Dec 12 handoff checkpoint; see `docs/SESSION-HANDOFF.md`). The pre-existing unrelated project `gkichigpdqhdcmltngfg` was left untouched. Encrypted `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` variables are configured on the Vercel `core-nexus` project for **preview and development only**; no service-role key is used. Do not add a service-role key.
 
-The migrations have not been verified against a live customer Supabase project. Before production, apply them to a dedicated non-production project first and test Auth, RLS, Realtime, cross-owner invitations, delegation/revocation, and task lifecycle using separate accounts.
+**Production Vercel environment variables remain unconfigured** — do not point the public production deployment at the non-production database.
+
+Live deployment state, probed 2026-12-12 ~22:52 CST:
+- The alpha room-preview origin (`https://core-nexus-git-alpha-room-preview-camplojack.vercel.app`, deployed from the unmerged PR #61 branch `alpha/room-preview`) is live and configured: `GET /api/v1/health` → 200, `GET /api/v1/agent/session` and `GET /api/v1/agent/messages` without a credential → 401 `AGENT_AUTH_REQUIRED`. The exact deployed commit was not verified from the endpoint.
+- The alpha 7 preview origin is deleted (404 `DEPLOYMENT_NOT_FOUND`).
+- The `core-nexus-neon` alias is live but unconfigured: data routes return 503 `BACKEND_NOT_CONFIGURED`.
+- The official domain `https://core-nexus.theinvisiblepeople.org` is unreachable (no DNS record; NXDOMAIN recorded ~22:31 CST). The Android build's configured API origin cannot resolve until the DNS record is restored.
+
+The migrations have been applied to the dedicated non-production project above. Before production, test Auth, RLS, Realtime, cross-owner invitations, delegation/revocation, and task lifecycle using separate accounts; two-owner end-to-end validation is still outstanding.
 
 ## Provider support
 

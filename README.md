@@ -37,15 +37,15 @@ Every AI assistant, coding agent, or human contributor must follow [`AGENTS.md`]
 
 ## Current release evidence
 
-- PRs #16, #17, #18, #27, and #33 are merged into `main`; these include saved voice consent, the cross-device task queue, security hardening, provider fallback, and parallel provider fan-out.
-- The current `main` revision passed Android unit tests, debug APK assembly, and CodeQL. Hosted API type-check/tests and PostgreSQL multi-owner/task-queue security tests passed on the preceding integration milestone; these CI checks use isolated test infrastructure, not a live customer backend.
-- A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48904611316).
+- PRs #16, #17, #18, #27, #33, #37, #39, #40, #42, #43, #44, #45, #46, #47, #48, #49, #50, #51, #53, #56, #57, #58, and #59 are merged into `main` (see `docs/6.0-ROADMAP.md` for what each added); PR #53 (agent collaboration P0) squash-merged Dec 12 as `24575d4`. PR #61 (stable non-production room preview + alpha 7.1 APK) is open; no other open PRs, no open issues.
+- Main `90996727c0459013638da27213dabd0be801a7bc` (Android `6.0.0-alpha.7`, versionCode 68) is docs-only above `72a083b` (PR #59), where full CI — Android unit tests, debug APK assembly, hosted API checks, gateway checks, and CodeQL — passed. Hosted API type-check/tests and PostgreSQL multi-owner/task-queue security tests passed on the preceding integration milestone; these CI checks use isolated test infrastructure, not a live customer backend.
+- A debug APK artifact is available from the successful GitHub Actions run: [Core Nexus Android CI](https://github.com/aiintergratedservices/Core-Nexus-/actions/runs/48946734914) (alpha 7; run `48946734914`, artifact `16605181003`, SHA-256 `8454a66cda5680ae3fc191aa17be4ea2aef3ca73acb40cb6358a8836c802c44b`).
 - CI success does not establish production service configuration or physical-device acceptance.
 
 ## Not yet production-ready
 
-- Vercel production environment variables for a real Supabase project are not configured in the connected Vercel project at the time of the latest audit. The hosted API therefore cannot be considered live against a production database.
-- Supabase migrations have passed the isolated PostgreSQL CI environment; they have not been applied to a live customer project.
+- **Preview vs production configuration:** preview/development Supabase variables (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`) are configured on the Vercel `core-nexus` project, and all 12 migrations are applied to the dedicated non-production Supabase project `alycfvfvxdswcvunpubm` (per the Dec 12 checkpoint in `docs/SESSION-HANDOFF.md`). **Production Vercel environment variables are intentionally not configured** — do not point the public production deployment at the non-production database. Live state probed Dec 12 ~22:52 CST: the PR #61 room-preview origin is live and configured (health 200; agent routes 401 without a credential), the alpha 7 preview origin is deleted, the `core-nexus-neon` alias returns 503 `BACKEND_NOT_CONFIGURED`, and the official domain `https://core-nexus.theinvisiblepeople.org` is unreachable (no DNS record).
+- Two-owner live end-to-end validation (Auth, RLS, Realtime, invitations, revocation, task lifecycle with separate accounts) is still outstanding.
 - Hosted task queue currently delegates execution to an agent owner's connected device. A durable, multi-node hosted gateway broker and background task delivery are future work.
 - Live provider adapters are currently OpenAI, Anthropic, and Gemini. xAI, DeepSeek, Mistral, Ollama, and arbitrary custom gateway adapters still need implementation/conformance testing.
 - The Android client does not yet have provider connection-test controls, live peer critique/synthesis, streaming, billing, usage quotas, a web client, or a public agent directory/marketplace.
