@@ -1,5 +1,17 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
+## Branch progress — 2026-12-13 04:50 UTC (branch `feat/drive-obsidian-integrations`, NOT merged)
+
+**Branch entry only; the authoritative main checkpoint below is unchanged.**
+Workstream: Google Drive and Obsidian integration pathways (blueprint §12, §13, §49 Phase 4). Base: main `9099672` (alpha 7).
+
+- **Design:** New `docs/DRIVE-OBSIDIAN-DESIGN.md` — per-user ownership, per-project/per-task scope, read-only default, explicit approval for writes/external actions, credentials stay with the owning user/gateway (Core Nexus receives scoped access, never raw secrets), audit logs, revocation/expiration, source attribution, owner preview before sharing, private memories never shared wholesale.
+- **First working slice:** New `gateway/src/integrations/drive-obsidian.mjs` — scoped connector interface (`listItems` metadata-only / `previewItem` 1,000-char bounded excerpt / `getItem` 100,000-char cap, oversized items refused not truncated), scope validation (expiry, revocation, read budget, project/task/source/allowed-root checks, fail-closed with reason codes), path-traversal rejection, source attribution on every retrieved item, append-only audit log (ids/paths/timestamps only — no content, no credentials), and mock Drive/Obsidian connectors holding fixture data only so tests run with no credentials and no network. Read-only by construction: no write operation exists in the interface.
+- **Tests:** New `gateway/src/integrations/drive-obsidian.test.mjs` — 12 tests, all passing. Full gateway suite: **80/80 pass** (`npm test` in `gateway/`, Node v24.22.1, 2026-12-13 ~04:49 UTC), including all 68 pre-existing tests — no regressions. No secrets in code, tests, or commits.
+- **Not done (remains):** real Drive connector (OAuth via owner gateway, `drive.readonly`), real Obsidian connector (owner-configured vault path), wiring scopes into the gateway HTTP server and hosted API (Supabase tables + RLS + migrations), owner preview-approval UI, write scopes/per-action approvals, knowledge-base ingestion, two-owner E2E tests, read rate limiting. Full list in the design doc §7.
+- **Blockers:** none for this slice. No PR opened (Donny decides); no merges; no deploys; no live external accounts touched; no Kortana/Termux/K3/PM2 changes; Cascade ports 3000–3005 untouched.
+- **Next:** review this branch, then (separate work) real connectors and hosted-API wiring per design doc §7.
+
 ## Current authoritative checkpoint — 2026-12-12 07:36 UTC
 
 This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.
