@@ -14,7 +14,7 @@
 //
 // Dependencies to add (see package.json in this directory):
 //   argon2, jose
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash, randomInt, timingSafeEqual } from "node:crypto";
 import * as argon2 from "argon2";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 
@@ -87,19 +87,16 @@ const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
 export function generateRecoveryCodes(count: number = RECOVERY_CODE_COUNT): string[] {
   const codes: string[] = [];
   const alphabetSize = RECOVERY_ALPHABET.length;
-  // Rejection sampling: only use bytes below the largest multiple of the
-  // alphabet size that fits in a byte, so every symbol is equally likely
-  // and no value is favoured. (For this 32-symbol alphabet the limit is
-  // 256, so no byte is ever rejected — the sampling is exact.) The index
-  // is computed by dividing the accepted byte into equal buckets, never
-  // by reducing a crypto-random byte with `%`.
-  const maxValid = Math.floor(256 / alphabetSize) * alphabetSize;
-  const bucket = maxValid / alphabetSize;
+  // crypto.randomInt is uniform by construction over [0, alphabetSize),
+  // so no manual byte math touches random data at all — no modulo, no
+  // division/rounding of crypto-random bytes. This is what CodeQL's
+  // js/biased-cryptographic-random rule wants: the earlier modulo version
+  // tripped it as alert #1, and the rejection-sampling rewrite tripped
+  // the same rule again as alert #2 (division on random bytes).
   while (codes.length < count) {
     const chars: string[] = [];
     while (chars.length < 16) {
-      const byte = randomBytes(1)[0];
-      if (byte < maxValid) chars.push(RECOVERY_ALPHABET[Math.floor(byte / bucket)]);
+      chars.push(RECOVERY_ALPHABET[randomInt(0, alphabetSize)]);
     }
     const code = `${chars.slice(0, 4).join("")}-${chars.slice(4, 8).join("")}-${chars.slice(8, 12).join("")}-${chars.slice(12, 16).join("")}`;
     if (!codes.includes(code)) codes.push(code);
@@ -170,3 +167,4 @@ export class RateLimiter {
     return true;
   }
 }
+

@@ -288,7 +288,7 @@ Order matters — cut over the backend first, the app second.
    Vercel dashboard as `DATABASE_URL` himself. Generate
    `AUTH_JWT_SECRET` himself (32+ random bytes) and put it in Vercel
    himself.
-2. **Apply `server/src/schema.sql` to Neon.** Fresh database. Run the
+2. **Apply `server/src/schema.sql`, then `server/src/rpc-functions.sql`, to Neon.** Fresh database. Run the
    API test suite (`server/test/auth.test.ts` + the ported API tests).
 3. **Export from Supabase.** `pg_dump` of the `public` schema only
    (data + structure). `auth.users` is NOT exported — there are no
@@ -330,8 +330,9 @@ membership internally, so the policies were defense-in-depth on those
 paths; the direct queries are the ones that must gain explicit checks.
 The API is the only database client, on a single least-privilege role.
 
-**RPCs (28 functions): ported with a mechanical transform** (full
-pattern + examples in `server/src/rpc-port-pattern.sql`):
+**RPCs (32 functions): ported with a mechanical transform** (transform
+documented in `server/src/rpc-port-pattern.sql`; full ported set in
+`server/src/rpc-functions.sql`):
 1. Add `p_actor_auth_subject TEXT` as the first parameter.
 2. Replace `auth.uid()::text` with `p_actor_auth_subject`.
 3. Keep `SECURITY DEFINER` + `SET search_path = public, pg_temp`.
@@ -339,6 +340,12 @@ pattern + examples in `server/src/rpc-port-pattern.sql`):
 
 Functions that never used `auth.uid()` — notably
 `authenticate_core_nexus_agent` — are unchanged.
+
+One deliberate deviation: `ensure_core_nexus_participant` lost its
+`auth.jwt()` name/email display-name fallback (`auth.jwt()` is
+Supabase-only and does not exist in plain Postgres; the API supplies
+the display name, so the fallback is `'Member'`). See
+`server/src/rpc-functions.sql`.
 
 ## 10. Realtime -> polling
 
@@ -417,7 +424,7 @@ Dashboard steps only — no code, no credentials in chat, ever:
 
 **Verified by reading the live repo (main `9099672`, clone
 `~/workspace/core-nexus-patch-work`):** the 12 migrations, 17 tables,
-28 RPC functions, 32 RLS policies, the `owners.auth_subject` join key,
+32 RPC functions, 32 RLS policies, the `owners.auth_subject` join key,
 `gen_random_uuid()` defaults, `jsonb` columns, the API's two auth paths
 (Supabase JWT via `getUser`, `cnx_agent_` tokens via hashed RPC), the
 app's OTP-only sign-in screen, the Realtime subscription on `messages`
@@ -461,7 +468,8 @@ was run here; CI runs the tests when the branch is pushed.
 | `server/src/auth.ts` | Argon2id hashing, JWT issue/verify, recovery codes, rate limiter |
 | `server/src/auth-routes.ts` | `/auth/*` handlers: signup, signin, refresh, signout, change-password, recover-by-code, request/reset password, Supabase migration bridge |
 | `server/src/db.ts` | `pg` pool, actor checks (RLS replacement), plan limits, usage metering |
-| `server/src/rpc-port-pattern.sql` | Ported RPC examples + the mechanical transform for the other 24 |
+| `server/src/rpc-port-pattern.sql` | The mechanical transform for porting the RPCs (the full ported set lives in `server/src/rpc-functions.sql`) |
+| `server/src/rpc-functions.sql` | All 32 ported RPC function definitions (apply after `schema.sql`) |
 | `server/test/auth.test.ts` | Tests for the auth core (no DB needed) |
 | `server/package.json` | Dependency swap: drop `@supabase/supabase-js`, add `pg`, `jose`, `argon2` |
 | `app/src/main/java/com/corenexus/mobile/data/CnxAuthRepository.kt` | Android auth repository (replaces `HostedSupabase.kt`) |
