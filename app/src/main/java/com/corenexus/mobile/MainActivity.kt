@@ -561,7 +561,7 @@ private fun BeamCanvas(contributions: List<GatewayContribution>, travel: Float, 
                             start.x + (hub.x - start.x) * progress,
                             start.y + (hub.y - start.y) * progress
                         )
-                        val coreRadius = (4.dp + progress * 6.dp).toPx()
+                        val coreRadius = (4.dp + 6.dp * progress).toPx()
                         drawCircle(beam.copy(alpha = 0.28f), radius = coreRadius * 2f, center = sphere)
                         drawCircle(Color(0xFFFFE7A3), radius = coreRadius, center = sphere)
                     }
