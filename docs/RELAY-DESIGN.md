@@ -1,6 +1,6 @@
 # Core Nexus durable relay — design (v2)
 
-> **Status:** applied on branch `feat/durable-relay` (commit SHA recorded in `docs/SESSION-HANDOFF.md`). Prepared by the relay v2 workstream from the
+> **Status:** applied on branch `feat/durable-relay` (commit `635943ac127e7ab03bf7ea8a1d323639ad628a2f`). Prepared by the relay v2 workstream from the
 > ChatGPT design doc and the live source at main `9099672`, reconciling
 > it with the earlier relay draft (Dec 13 ~04:50 UTC).
 > **Live origin (verified Dec 12, 23:07 CST, re-probed Dec 13 ~05:40 UTC):** `https://core-nexus-git-alpha-room-preview-camplojack.vercel.app`

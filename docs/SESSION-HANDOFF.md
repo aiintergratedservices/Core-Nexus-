@@ -333,7 +333,7 @@ Design and test the owner-scoped remote-worker authentication boundary against t
   once/day max, so it cannot drive 5-min polling; GitHub Actions is
   the scheduler. Account usage unverifiable without dashboard access
   (Donny-only).
-- **Pushed (branch `feat/durable-relay`; commit SHA: COMMIT_SHA_PLACEHOLDER):**
+- **Pushed (branch `feat/durable-relay`; commit SHA: 635943ac127e7ab03bf7ea8a1d323639ad628a2f):**
   migrations `20261213000100` (task visibility + message cursor),
   `20261213000200` (presence), `20261213000300` (one-shot `run_at`);
   `server/src/relay.ts` + `relay/run.ts`; `server/test/relay.test.ts`
