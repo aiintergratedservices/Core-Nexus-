@@ -325,3 +325,16 @@ Design and test the owner-scoped remote-worker authentication boundary against t
 1. Donny reviews `feat/sdk-typescript`; open the PR only on his go-ahead.
 2. After CI passes on the PR, consider publishing `@core-nexus/gateway-sdk` 0.1.0-alpha.1 to npm (separate approval).
 3. Live E2E of `CollectiveClient` against a deployed backend remains blocked on the deploy approval (see constraint above).
+
+### Push-status correction — 2026-12-13T05:00Z (local only, held — NOT pushed)
+
+- **Branch `feat/sdk-typescript` exists on GitHub** (created from main `9099672`); head is `1f760bb1426a3def247894e466073cec33ac2108` (verified by read-only check 05:00Z). **The push is PARTIAL — 7 of 19 files are on the branch:**
+  - On the branch: `gateway/typescript/tsconfig.json` (`07ddcd4c`, minified formatting — differs from local pretty-printed file), `.gitignore` (`53bb2086`), `docs/SESSION-HANDOFF.md` (`56ba0d81`, the entry above as written at 04:52Z), `gateway/README.md` (`c934aec6`), `gateway/typescript/README.md` (`642a0559`), `gateway/typescript/examples/basic-usage.mjs` (`3c199d33`), `gateway/typescript/package-lock.json` (`1f760bb1`).
+  - **NOT on the branch (held locally):** `package.json`, all of `src/` (6 files), all of `tests/` (3 files), `tsconfig.check.json`, exact-content `tsconfig.json`, and `.github/workflows/gateway-ci.yml`.
+- **Why the push stopped:**
+  - `push_files` (git-trees API) fails deterministically with **403 `Resource not accessible by integration`** for this GitHub App installation — two attempts, same error. Single-file contents-API writes work, so the remaining files were being pushed one by one.
+  - `.github/workflows/gateway-ci.yml` is **blocked separately**: **403 `refusing to allow a GitHub App to create or update workflow ... without workflows permission`**. The CI job described in the entry above is therefore NOT on the branch. The App installation needs the `workflows` permission (owner action) or a human must push that file.
+  - **Donny's STOP order (Dec 12, 22:59 CST): all external writes halted immediately — no further pushes, PR, or branch actions until he explicitly approves.** No approval prompts were triggered after the stop.
+- **Held batch (ready to push as one batch when Donny approves):** the 12 remaining files above (exact local contents), plus this correction addendum to `docs/SESSION-HANDOFF.md`. Sync record kept locally at `~/workspace/core-nexus-ws-sdk-ts.muse-github-snapshot-sync.json`. Per Donny's batching rule: one branch (`feat/sdk-typescript`), one PR, no further pushes until approved.
+- **Work itself is complete and fully tested locally** (39/39 SDK tests, 107 gateway runtime tests, 8/8 Python SDK tests, build + example green). Nothing in the SDK references Camp LoJack (per Donny's Dec 12 22:56 CST product-separation rule; code reuse allowed, no product tie-in — none present).
+- **Needs from Donny:** (1) approval to finish pushing the held batch; (2) decision on the `workflows` App permission (or a human push of `gateway-ci.yml`); (3) PR/merge decision for `feat/sdk-typescript` once complete. No Vercel deploy is involved or requested.
