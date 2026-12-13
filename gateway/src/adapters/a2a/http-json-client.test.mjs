@@ -40,7 +40,7 @@ test("discovers an A2A 1.0 HTTP+JSON interface and sends a scoped text message",
   assert.equal(calls[0].init.redirect, "error");
   assert.equal(calls[1].url, "https://agent.example.test/a2a/v1/message:send");
   assert.equal(calls[1].init.headers["A2A-Version"], A2A_HTTP_JSON_VERSION);
-  assert.equal(calls[1].init.headers["content-type"], "application/a2a+json");
+  assert.equal(calls[1].init.headers["content-type"], "application/json");
   const body = JSON.parse(calls[1].init.body);
   assert.equal(body.tenant, "tenant-a");
   assert.equal(body.message.role, "ROLE_USER");
