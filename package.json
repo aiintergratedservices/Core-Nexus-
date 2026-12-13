@@ -5,6 +5,8 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test:api": "tsx --test server/test/*.test.ts",
+    "test:e2e": "tsx --test server/test/e2e-validation.test.ts",
+    "e2e:live": "node scripts/e2e/run-live-e2e.mjs",
     "typecheck:api": "tsc --noEmit"
   },
   "dependencies": {
