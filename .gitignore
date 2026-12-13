@@ -31,3 +31,6 @@ Thumbs.db
 
 # Supabase local state
 .supabase/
+
+# TypeScript SDK build output
+gateway/typescript/dist/
