@@ -112,23 +112,8 @@ VALUES
   ('team', 1000, 2000, 730, 6000)
 ON CONFLICT (plan) DO NOTHING;
 
--- ---------------------------------------------------------- usage events
--- Metering hooks for the future paid tier. The API writes one row per
--- metered action (project created, message posted, task created, gateway
--- invocation). Cheap now, powers billing and free-tier enforcement later.
--- No billing code reads this table yet; that is deliberate.
-CREATE TABLE IF NOT EXISTS usage_events (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  account_id UUID NOT NULL REFERENCES accounts(id),
-  project_id UUID REFERENCES projects(id),
-  event_type TEXT NOT NULL,
-  quantity INT NOT NULL DEFAULT 1,
-  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS usage_events_account_time_idx
-  ON usage_events(account_id, occurred_at);
-CREATE INDEX IF NOT EXISTS usage_events_type_time_idx
-  ON usage_events(event_type, occurred_at);
+-- usage_events is created after projects below: it references projects(id),
+-- so it cannot be created here on a fresh database.
 
 -- ==================================================== ported core tables
 -- Verbatim from the 12 Supabase migrations, minus RLS/policies/publication.
@@ -148,6 +133,24 @@ CREATE TABLE IF NOT EXISTS projects (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   archived_at TIMESTAMPTZ
 );
+
+-- ---------------------------------------------------------- usage events
+-- Metering hooks for the future paid tier. The API writes one row per
+-- metered action (project created, message posted, task created, gateway
+-- invocation). Cheap now, powers billing and free-tier enforcement later.
+-- No billing code reads this table yet; that is deliberate.
+CREATE TABLE IF NOT EXISTS usage_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id UUID NOT NULL REFERENCES accounts(id),
+  project_id UUID REFERENCES projects(id),
+  event_type TEXT NOT NULL,
+  quantity INT NOT NULL DEFAULT 1,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS usage_events_account_time_idx
+  ON usage_events(account_id, occurred_at);
+CREATE INDEX IF NOT EXISTS usage_events_type_time_idx
+  ON usage_events(event_type, occurred_at);
 
 CREATE TABLE IF NOT EXISTS participants (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
