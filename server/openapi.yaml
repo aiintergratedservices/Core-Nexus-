@@ -535,6 +535,94 @@ components:
       responses:
         '200': {description: Recent project task checkpoints}
         '403': {description: Project membership required}
+  /projects/{projectId}/collaboration/critiques:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List peer critiques of agent contributions in this project, optionally scoped to one task with ?taskId=. Project members only; critiques are attributed to the reviewing agent participant.
+      responses:
+        '200': {description: Peer critiques with reviewer and author display names}
+        '403': {description: Project membership required}
+    post:
+      description: Submit a peer critique of an agent contribution. The reviewing agent's owner submits on its behalf; a critique requires an active critique delegation for the task scope, and an agent may not review its own contribution.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contributionMessageId, reviewerParticipantId, verdict, comment]
+              properties:
+                taskId: {type: string, format: uuid}
+                contributionMessageId: {type: string, format: uuid}
+                reviewerParticipantId: {type: string, format: uuid}
+                verdict: {type: string, enum: [agree, challenge, question, needs_evidence]}
+                comment: {type: string, minLength: 1, maxLength: 4000}
+                challengedClaimIds: {type: array, maxItems: 20, items: {type: string, maxLength: 64}}
+                suggestedRevision: {type: string, maxLength: 4000}
+      responses:
+        '201': {description: Critique saved}
+        '400': {description: Invalid critique}
+        '403': {description: Reviewer scope or self-review denied}
+  /projects/{projectId}/collaboration/syntheses:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      description: List coordinator syntheses in this project, optionally scoped to one task with ?taskId=. Project members only.
+      responses:
+        '200': {description: Collaboration syntheses}
+        '403': {description: Project membership required}
+    post:
+      description: Save a coordinator synthesis for a task round (1-3). Project owner only. The synthesis preserves genuine disagreement as contested findings; it never silently picks a winning side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [coordinatorParticipantId, round, status, synthesis]
+              properties:
+                taskId: {type: string, format: uuid}
+                coordinatorParticipantId: {type: string, format: uuid}
+                round: {type: integer, minimum: 1, maximum: 3}
+                status: {type: string, enum: [draft, pending_approval]}
+                synthesis:
+                  type: object
+                  required: [findings, openQuestions, unresolvedChallenges, recommendedAction, round]
+                  properties:
+                    findings: {type: array, maxItems: 50}
+                    openQuestions: {type: array, maxItems: 20, items: {type: string, maxLength: 500}}
+                    unresolvedChallenges: {type: array, maxItems: 20, items: {type: string, maxLength: 500}}
+                    recommendedAction: {type: string, enum: [approve, revise, human_decision]}
+                    round: {type: integer, minimum: 1, maximum: 3}
+      responses:
+        '201': {description: Synthesis saved}
+        '400': {description: Invalid synthesis}
+        '403': {description: Only the project owner may save a synthesis}
+  /collaboration/syntheses/{synthesisId}/approve:
+    parameters:
+      - in: path
+        name: synthesisId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Approve a pending synthesis. Project owner only; approval is the only step that marks a collaboration outcome as accepted.
+      responses:
+        '200': {description: Synthesis approved}
+        '403': {description: Only the project owner may approve}
+        '409': {description: Synthesis is not awaiting approval}
+  /collaboration/syntheses/{synthesisId}/return:
+    parameters:
+      - in: path
+        name: synthesisId
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      description: Return a pending synthesis for another revision round. Project owner only.
+      responses:
+        '200': {description: Synthesis returned for revision}
+        '403': {description: Only the project owner may return a synthesis}
+        '409': {description: Synthesis is not awaiting approval}
   /projects/{projectId}/messages:
     parameters:
       - $ref: '#/components/parameters/projectId'
