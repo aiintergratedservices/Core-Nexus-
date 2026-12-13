@@ -301,3 +301,27 @@ Design and test the owner-scoped remote-worker authentication boundary against t
 2. Only after the preview is verified, decide whether to promote the official domain to the new deployment. Keep production changes separately authorized.
 3. Recheck CodeQL Java/Kotlin completion and preserve the Android artifact/run link.
 4. Keep `main` canonical; do not resume parallel feature branches unless a scoped PR is intentionally created.
+
+
+## TypeScript/JavaScript SDK — 2026-12-13T04:52:35Z
+
+- **Branch:** `feat/sdk-typescript` (from main `90996727c0459013638da27213dabd0be801a7bc`). **No merge, no PR opened** — Donny decides.
+- **What changed:** new dependency-free TypeScript/JavaScript SDK under `gateway/typescript/` (`@core-nexus/gateway-sdk` 0.1.0-alpha.1), mirroring the Python SDK's scope and the Gateway Open Contract v1.0, plus the hosted Collective API:
+  - `src/gateway-client.ts` — `GatewayClient`: `discover`, `pair`, `createGrant`, `invoke`, `revokeGrant`, `revokeConnection`, `ownerOverview`, plus `negotiateCapabilities` (blueprint §5: supported/missing/limited-mode intersection).
+  - `src/collective-client.ts` — `CollectiveClient`: agent methods (`agentSession`, room messages, pairing redeem with a `cnx_agent_…` credential) and owner methods (Supabase JWT: projects, room messages, members, invitations, room invitations + join-request review, delegations, agent task lifecycle claim/complete/fail/cancel, checkpoints, voice consent records).
+  - `src/http.ts` — shared transport: global `fetch`, redirects never followed, bounded responses, structured `GatewayError` (status/code/message, never carries credentials). `src/types.ts`, `src/errors.ts`, `src/index.ts`, `README.md`, runnable `examples/basic-usage.mjs`.
+  - Tests: mock-server suites mirroring the Python tests (`tests/gateway-client.test.ts`, `tests/collective-client.test.ts`) plus `tests/gateway-live.test.mjs`, a live interop test against the real reference gateway runtime in-process (discover → pair → grant → invoke → revoke, and replay-protection 409).
+  - CI: new `typescript-sdk` job in `.github/workflows/gateway-ci.yml` (`npm ci` → build → `npm test` → example); `gateway/README.md` gains a Client SDKs section; `.gitignore` gains `gateway/typescript/dist/`.
+- **Tests run (all local, loopback only; no live network, no deploys):**
+  - `npm --prefix gateway/typescript test` — typecheck + **39/39 pass** (14 gateway-client, 23 collective-client, 2 live interop).
+  - `npm run build` — clean `tsc` emit to `dist/` (imports rewritten to `.js`); built package imports and the example runs end to end against a loopback gateway.
+  - Existing suites re-run, no regressions: `gateway` runtime `npm test` — **107 pass**; Python SDK `python -m unittest discover -s gateway/python/tests` — **8/8 pass** (via `PYTHONPATH`; system pip is PEP 668-blocked, CI installs into a venv as before).
+  - CI job simulated locally from a clean checkout state (`rm -rf node_modules dist && npm ci && npm run build && npm test && node examples/basic-usage.mjs`) — all green. `gateway-ci.yml` parses as valid YAML.
+- **Deliberately not changed:** Python SDK, gateway runtime, hosted API, Android app, Supabase migrations, Kortana adapter, Termux/K3/PM2. Ports 3000–3005 untouched. No secrets in code, logs, or commits. No Vercel deploy attempted (free Hobby 100/day cap exhausted Dec 12; per Donny's Dec 12 22:47 CST constraint, no deploy without his explicit approval for that specific deploy).
+- **Blockers / not verified:** CI has not run on this branch yet (only local simulation); no live E2E against a deployed backend — stays blocked on a Donny-approved deploy. The SDK is unpublished (no npm publish; not independently security audited) — alpha only.
+- **Approval needed from Donny:** review + merge decision for this branch (no PR opened yet); a deploy decision is separate and not requested here.
+
+### Next actions
+1. Donny reviews `feat/sdk-typescript`; open the PR only on his go-ahead.
+2. After CI passes on the PR, consider publishing `@core-nexus/gateway-sdk` 0.1.0-alpha.1 to npm (separate approval).
+3. Live E2E of `CollectiveClient` against a deployed backend remains blocked on the deploy approval (see constraint above).
