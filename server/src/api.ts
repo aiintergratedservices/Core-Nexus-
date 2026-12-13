@@ -225,7 +225,7 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
       }
     }
 
-    if (pathname === "/agent/session" || pathname === "/agent/messages") {
+    if (pathname === "/agent/session" || pathname === "/agent/messages" || pathname === "/agent/tasks" || pathname === "/agent/relay/check-in") {
       const agentToken = bearerToken(req.headers.authorization);
       if (!agentToken || !/^cnx_agent_[A-Za-z0-9_-]{43}$/.test(agentToken)) {
         return reply(res, 401, { error: { code: "AGENT_AUTH_REQUIRED", message: "A valid Core Nexus agent credential is required." } });
@@ -249,7 +249,12 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
           } });
         }
         if (pathname === "/agent/messages" && method === "GET") {
-          const result = await publicClient.rpc("list_core_nexus_agent_messages", { p_token_hash: tokenHash });
+          const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+          const result = await publicClient.rpc("list_core_nexus_agent_messages", {
+            p_token_hash: tokenHash,
+            p_after_created_at: query.get("afterCreatedAt"),
+            p_after_id: query.get("afterId")
+          });
           if (result.error) return databaseFailure(res, result.error);
           return reply(res, 200, { messages: result.data ?? [] });
         }
@@ -266,6 +271,35 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
           if (result.error) return databaseFailure(res, result.error);
           if (!uuid(result.data)) return databaseFailure(res, { code: "AGENT_MESSAGE_NOT_CREATED" });
           return reply(res, 201, { messageId: result.data });
+        }
+        if (pathname === "/agent/tasks" && method === "GET") {
+          const result = await publicClient.rpc("list_core_nexus_agent_tasks", { p_token_hash: tokenHash });
+          if (result.error) return databaseFailure(res, result.error);
+          return reply(res, 200, { tasks: result.data ?? [] });
+        }
+        if (pathname === "/agent/relay/check-in" && method === "POST") {
+          let checkInBody: JsonRecord;
+          try { checkInBody = parseBody(req); }
+          catch (error: any) {
+            return reply(res, error?.status ?? 400, { error: { code: "INVALID_JSON", message: "Send a valid JSON object." } });
+          }
+          const presenceStatus = String(checkInBody.status ?? "idle");
+          if (!["online", "busy", "idle", "offline", "paused", "degraded"].includes(presenceStatus)) {
+            return invalid(res, "A valid presence status is required.");
+          }
+          if (checkInBody.capabilities !== undefined && !isRecord(checkInBody.capabilities)) {
+            return invalid(res, "Capabilities must be a JSON object.");
+          }
+          const result = await publicClient.rpc("record_core_nexus_agent_presence", {
+            p_token_hash: tokenHash,
+            p_status: presenceStatus,
+            p_capabilities: checkInBody.capabilities ?? {}
+          });
+          if (result.error) return databaseFailure(res, result.error);
+          return reply(res, 200, {
+            presence: { status: presenceStatus, leaseExpiresAt: result.data },
+            nextPollAfterSeconds: 300
+          });
         }
         return reply(res, 405, { error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed." } });
       } catch (error: any) {
@@ -628,6 +662,15 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
         return reply(res, 200, { grants: result.data ?? [] });
       }
 
+      match = pathname.match(/^\/projects\/([0-9a-f-]+)\/agent-presence$/i);
+      if (match && uuid(match[1]) && method === "GET") {
+        const result = await supabase.rpc("list_core_nexus_project_agent_presence", {
+          p_project_id: match[1]
+        });
+        if (result.error) return databaseFailure(res, result.error);
+        return reply(res, 200, { presence: result.data ?? [] });
+      }
+
       match = pathname.match(/^\/projects\/([0-9a-f-]+)\/agent-tasks$/i);
       if (match && uuid(match[1]) && method === "GET") {
         const result = await supabase.from("agent_tasks")
@@ -648,13 +691,22 @@ export function createApiHandler(dependencies: ApiDependencies = {}) {
             !Number.isFinite(expiry) || expiry <= Date.now() || expiry > Date.now() + 24 * 60 * 60 * 1000) {
           return invalid(res, "A requester, target agent, exact approved purpose, task input up to 4,000 characters, and expiry within 24 hours are required.");
         }
+        let runAt: string | null = null;
+        if (body.runAt !== undefined) {
+          const runAtMs = Date.parse(String(body.runAt));
+          if (!Number.isFinite(runAtMs) || runAtMs <= Date.now() || runAtMs > expiry) {
+            return invalid(res, "Scheduled run time must be in the future and within task expiry.");
+          }
+          runAt = new Date(runAtMs).toISOString();
+        }
         const result = await supabase.rpc("create_core_nexus_agent_task", {
           p_project_id: match[1],
           p_requester_participant_id: body.requesterParticipantId,
           p_target_participant_id: body.targetParticipantId,
           p_purpose: body.purpose.trim(),
           p_input: body.input,
-          p_expires_at: new Date(expiry).toISOString()
+          p_expires_at: new Date(expiry).toISOString(),
+          p_run_at: runAt
         });
         if (result.error) return databaseFailure(res, result.error);
         if (!uuid(result.data)) return databaseFailure(res, { code: "TASK_NOT_CREATED" });

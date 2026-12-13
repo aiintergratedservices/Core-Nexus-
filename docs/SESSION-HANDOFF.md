@@ -301,3 +301,61 @@ Design and test the owner-scoped remote-worker authentication boundary against t
 2. Only after the preview is verified, decide whether to promote the official domain to the new deployment. Keep production changes separately authorized.
 3. Recheck CodeQL Java/Kotlin completion and preserve the Android artifact/run link.
 4. Keep `main` canonical; do not resume parallel feature branches unless a scoped PR is intentionally created.
+
+## 2026-12-13 — Durable relay workstream v2 (feat/durable-relay)
+
+- **Basis:** ChatGPT relay design doc (Dec 12) used as the spec; earlier
+  relay draft (Dec 13 ~04:50 UTC) reconciled against it; live source
+  verified at main `9099672` (read-only clone).
+- **Live origin verified:** `https://core-nexus-git-alpha-room-preview-camplojack.vercel.app`
+  — PR #61 room-preview deployment LIVE, smoke test passed Dec 12,
+  23:07 CST and re-probed Dec 13 ~05:40 UTC (health 200, landing 200):
+  `GET /api/v1/health` → 200; `GET /api/v1/agent/session` and
+  `GET /api/v1/agent/messages` without a credential → 401
+  `AGENT_AUTH_REQUIRED` (as designed). Deploy blocker is gone.
+  Live-behaviour validation is now possible in principle once Donny
+  completes the owner bootstrap; no live writes were made by this
+  workstream, and the bootstrap (APK install, sign-in, room creation,
+  invitations, credential issuance) is Donny-only.
+- **Decisions:** `docs/RELAY-DECISIONS.md` answers all 12 spec §23
+  questions grounded in live source. Headline: owner-mediated claim
+  stays in v1; the relay as an agent is a watchdog/presence/
+  notification worker. Agent-side claim is a separate gated proposal
+  (`docs/RELAY-AGENT-CLAIM-PROPOSAL.md`), not in the v1 batch.
+- **Reconciliation:** `docs/RELAY-RECONCILIATION.md` — what agrees,
+  what conflicts (esp. agent claim), what the earlier draft already
+  covered, and its corrections (notably: `typecheck:api` does NOT cover
+  `relay/run.ts` without a tsconfig patch; presence was log-only;
+  no cursor support; no scheduled tasks).
+- **Quota model:** `docs/RELAY-QUOTA-MODEL.md` — ~26k requests/month
+  per worker at a 5-min cadence (~2.6% of the 1M/month Vercel Hobby
+  allowance); egress is the binding constraint. Vercel Hobby cron is
+  once/day max, so it cannot drive 5-min polling; GitHub Actions is
+  the scheduler. Account usage unverifiable without dashboard access
+  (Donny-only).
+- **Pushed (branch `feat/durable-relay`; commit SHA: 635943ac127e7ab03bf7ea8a1d323639ad628a2f):**
+  migrations `20261213000100` (task visibility + message cursor),
+  `20261213000200` (presence), `20261213000300` (one-shot `run_at`);
+  `server/src/relay.ts` + `relay/run.ts`; `server/test/relay.test.ts`
+  + `server/test/relay-api.test.ts`; `supabase/tests/`
+  `agent_task_visibility.sql` + `agent_presence_schedule.sql`;
+  `.github/workflows/relay.yml`; patches for `server/src/api.ts`,
+  `tsconfig.json`, `hosted-api-ci.yml`, `supabase-security-ci.yml`;
+  design, decisions, reconciliation, quota model, gated proposal,
+  apply plan.
+- **Tests run locally (draft copies in /tmp, outside the clone — Dec 13):**
+  `npm run typecheck:api` passed (tsc --noEmit, covers `relay/run.ts`
+  via the tsconfig patch); `npm run test:api` **59/59 passed**
+  (26 new: 17 relay unit tests + 9 relay-api handler tests; the rest
+  pre-existing api tests, all still passing; one relay test initially
+  failed on a fixture bug — expired task at +7 h — fixed in the
+  draft, then all green); Kortana adapter tests 6/6 passed;
+  `relay/run.ts` smoke:
+  invalid config exits 2 with no network call, unreachable host exits
+  1 with state saved (`consecutiveFailures: 1`). All four patches
+  verified to apply cleanly to a fresh copy of main. SQL tests await
+  CI (no Postgres available locally); `npm run test:api` on the repo
+  itself awaits flag clearance.
+- **Held (not pushed):** the three workflow files — new `.github/workflows/relay.yml` and the patches to `.github/workflows/hosted-api-ci.yml` and `.github/workflows/supabase-security-ci.yml` — could not be pushed: the GitHub App used for pushes lacks the `workflows` permission (any file under `.github/workflows/` returns 403). They need the App permission granted in GitHub settings, then they can be added to this branch. Until then CI will not run the new relay workflow or the two new SQL test steps.
+- **Needs Donny's review:** migration `20261213000100` collides with Phase 4's proposed `20261213000100_knowledge_grants.sql` (draft only, not pushed) — same number, different file. Also migration `20261212000400` (peer critique, PR #63) is unreviewed. None of these migration files is applied by this PR; they are included for review only. Live two-owner test (decisions Q12) blocked on Donny's owner bootstrap. Quota measurement blocked on dashboard access. Android pending-work indicator specified only, no Kotlin drafted.
+- **Next action:** Donny reviews this PR; decides the `20261213000100` numbering and the `20261212000400` migration; grants the GitHub App `workflows` permission (or not) for the held files.
