@@ -11,6 +11,62 @@ import {
   resolveApiDispatchUrl
 } from "../src/api.js";
 
+const TEST_ENV = { DATABASE_URL: "postgres://localhost/core-nexus-test" };
+const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
+const OWNER_ID = "22222222-2222-4222-8222-222222222222";
+const PROJECT_ID = "44444444-4444-4444-8444-444444444444";
+
+// A fake pg Pool. The fake client's query() dispatches on the SQL text and
+// records every call (including the SET LOCAL from db.ts). Unrecognised
+// statements return empty rows, so fire-and-forget metering never breaks a
+// test. `handler` answers the statements the test cares about.
+type SqlHandler = (text: string, params: unknown[]) => { rows: unknown[] };
+function fakePool(handler: SqlHandler) {
+  const calls: Array<{ text: string; params: unknown[] }> = [];
+  const connectCalls: string[] = [];
+  const client = {
+    query: async (text: string, params: unknown[] = []) => {
+      calls.push({ text, params });
+      if (text.startsWith("SET LOCAL")) return { rows: [] };
+      if (text === "BEGIN" || text === "COMMIT" || text === "ROLLBACK") return { rows: [] };
+      return handler(text, params);
+    },
+    release: () => {},
+  };
+  const pool = {
+    connect: async () => { connectCalls.push("connect"); return client; },
+  };
+  return { pool: pool as any, calls, connectCalls };
+}
+
+// Default dispatcher: the owner bootstrap always succeeds; membership
+// checks pass; everything else returns empty rows unless overridden.
+function baseHandler(overrides: Array<[string, (text: string, params: unknown[]) => { rows: unknown[] }]> = []): SqlHandler {
+  return (text, params) => {
+    for (const [needle, fn] of overrides) {
+      if (text.includes(needle)) return fn(text, params);
+    }
+    if (text.includes("INSERT INTO owners")) return { rows: [{ id: OWNER_ID }] };
+    if (text.includes("AS ok")) return { rows: [{ ok: true }] };
+    if (text.includes("FROM plan_limits")) {
+      return { rows: [{ plan: "free", max_projects_per_account: 5, max_members_per_project: 50, message_retention_days: 90, max_api_requests_per_minute: 60 }] };
+    }
+    if (text.includes("COUNT(*)")) return { rows: [{ n: "0" }] };
+    return { rows: [] };
+  };
+}
+
+function verifyStub() {
+  const calls: string[] = [];
+  return {
+    calls,
+    impl: async (_env: NodeJS.ProcessEnv, token: string) => {
+      calls.push(token);
+      return { accountId: ACCOUNT_ID, plan: "free" };
+    },
+  };
+}
+
 function responseRecorder() {
   const state = { status: 200, headers: {} as Record<string, string>, body: undefined as unknown, ended: false };
   const res = {
@@ -24,6 +80,10 @@ function responseRecorder() {
 
 function request(method: string, url: string, headers: Record<string, string> = {}, body?: unknown) {
   return { method, url, headers, body } as any;
+}
+
+function sqlIncludes(calls: Array<{ text: string }>, needle: string) {
+  return calls.some((call) => call.text.includes(needle));
 }
 
 test("bearer parsing rejects missing, malformed, and multi-value authorization headers", () => {
@@ -51,43 +111,31 @@ test("project validation bounds name and description", () => {
 test("project members can list active shared voice sessions", async () => {
   const rows = [{
     id: "55555555-5555-4555-8555-555555555555",
-    project_id: "44444444-4444-4444-8444-444444444444",
+    project_id: PROJECT_ID,
     created_at: "2026-12-11T00:00:00.000Z",
     ended_at: null
   }];
-  const query: any = {
-    select: () => query,
-    eq: () => query,
-    is: () => query,
-    order: async () => ({ data: rows, error: null })
-  };
+  const { pool, calls } = fakePool(baseHandler([
+    ["FROM voice_sessions", () => ({ rows })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        throw new Error("Unexpected RPC");
-      },
-      from: (table: string) => {
-        assert.equal(table, "voice_sessions");
-        return query;
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request(
     "GET",
-    "/api/v1/projects/44444444-4444-4444-8444-444444444444/voice-sessions",
+    `/api/v1/projects/${PROJECT_ID}/voice-sessions`,
     { authorization: "Bearer user-jwt" }
   ), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { sessions: rows });
+  assert.ok(sqlIncludes(calls, "FROM voice_sessions"));
 });
 
-
 test("GET /voice/sessions/:id/consents/me returns only the authenticated participant's saved consent", async () => {
-  const calls: string[] = [];
   const participantId = "33333333-3333-4333-8333-333333333333";
   const sessionId = "55555555-5555-4555-8555-555555555555";
   const consent = {
@@ -99,23 +147,16 @@ test("GET /voice/sessions/:id/consents/me returns only the authenticated partici
     voice_preserving_dubbing: false,
     updated_at: "2026-12-11T00:00:00.000Z"
   };
-  const query: any = {
-    select(columns: string) { calls.push("select:" + columns); return query; },
-    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return query; },
-    maybeSingle: async () => ({ data: consent, error: null })
-  };
+  const { pool, calls } = fakePool(baseHandler([
+    ["ensure_core_nexus_participant", () => ({ rows: [{ result: participantId }] })],
+    ["FROM voice_sessions WHERE id", () => ({ rows: [{ project_id: PROJECT_ID }] })],
+    ["FROM voice_consents", () => ({ rows: [consent] })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string) => {
-        calls.push("rpc:" + name);
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "ensure_core_nexus_participant") return { data: participantId, error: null };
-        throw new Error("Unexpected RPC");
-      },
-      from: (table: string) => { assert.equal(table, "voice_consents"); return query; }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request(
@@ -125,9 +166,10 @@ test("GET /voice/sessions/:id/consents/me returns only the authenticated partici
   ), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { consent });
-  assert.ok(calls.includes("eq:session_id:" + sessionId));
-  assert.ok(calls.includes("eq:participant_id:" + participantId));
-  assert.ok(calls.includes("rpc:ensure_core_nexus_participant"));
+  assert.ok(sqlIncludes(calls, "ensure_core_nexus_participant"));
+  const consentCall = calls.find((call) => call.text.includes("FROM voice_consents"));
+  assert.ok(consentCall);
+  assert.deepEqual(consentCall.params, [sessionId, participantId]);
 });
 
 test("voice consent requires explicit booleans and separate dubbing consent", () => {
@@ -142,37 +184,37 @@ test("voice consent requires explicit booleans and separate dubbing consent", ()
 });
 
 test("health is public and reports no infrastructure details", async () => {
-  let clientCreated = false;
+  const { pool, connectCalls } = fakePool(() => { throw new Error("must not create pool"); });
   const handler = createApiHandler({
     env: {},
-    createClientImpl: (() => { clientCreated = true; throw new Error("must not create client"); }) as any
+    pool,
+    verifyAccessTokenImpl: async () => { throw new Error("must not verify"); },
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/health"), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { status: "ok", service: "core-nexus-api", apiVersion: "1" });
-  assert.equal(clientCreated, false);
+  assert.equal(connectCalls.length, 0);
   assert.equal(state.headers["Cache-Control"], "no-store");
 });
 
 test("a project member can register their existing local gateway as a room participant", async () => {
-  const calls: string[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["register_core_nexus_gateway_participant", (_text, params) => {
+      assert.equal(params[2], "kortana-gateway");
+      return { rows: [{ result: "33333333-3333-4333-8333-333333333333" }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push(name + ":" + String(args?.p_gateway_id ?? ""));
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "register_core_nexus_gateway_participant") return { data: "33333333-3333-4333-8333-333333333333", error: null };
-        throw new Error("Unexpected RPC");
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request(
     "POST",
-    "/api/v1/projects/44444444-4444-4444-8444-444444444444/gateway-participants",
+    `/api/v1/projects/${PROJECT_ID}/gateway-participants`,
     {
       authorization: "Bearer user-jwt"
     },
@@ -183,45 +225,46 @@ test("a project member can register their existing local gateway as a room parti
     participantId: "33333333-3333-4333-8333-333333333333",
     registered: true
   });
-  assert.ok(calls.includes("register_core_nexus_gateway_participant:kortana-gateway"));
+  assert.ok(sqlIncludes(calls, "register_core_nexus_gateway_participant"));
 });
 
 test("protected routes reject requests without a bearer token before creating a database client", async () => {
-  let clientCreated = false;
+  const { pool, connectCalls } = fakePool(() => { throw new Error("must not create client"); });
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => { clientCreated = true; throw new Error("must not create client"); }) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: async () => { throw new Error("must not verify"); },
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/projects"), res);
   assert.equal(state.status, 401);
   assert.equal((state.body as any).error.code, "AUTH_REQUIRED");
-  assert.equal(clientCreated, false);
+  assert.equal(connectCalls.length, 0);
 });
 
-test("protected routes fail closed when Supabase is not configured", async () => {
-  const handler = createApiHandler({ env: {}, createClientImpl: (() => { throw new Error("must not create client"); }) as any });
+test("protected routes fail closed when the database is not configured", async () => {
+  const { pool, connectCalls } = fakePool(() => { throw new Error("must not create client"); });
+  const handler = createApiHandler({
+    env: {},
+    pool,
+    verifyAccessTokenImpl: async () => { throw new Error("must not verify"); },
+  });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/projects", { authorization: "Bearer token-123" }), res);
   assert.equal(state.status, 503);
   assert.equal((state.body as any).error.code, "BACKEND_NOT_CONFIGURED");
+  assert.equal(connectCalls.length, 0);
 });
 
-test("RLS denials are returned as a sanitized forbidden response", async () => {
-  const fakeClient = {
-    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-    rpc: async () => ({ data: "22222222-2222-4222-8222-222222222222", error: null }),
-    from: () => ({
-      insert: () => ({
-        select: () => ({
-          single: async () => ({ data: null, error: { code: "42501", message: "internal RLS details" } })
-        })
-      })
-    })
-  };
+test("database permission denials are returned as a sanitized forbidden response", async () => {
+  const { pool } = fakePool(baseHandler([
+    ["INSERT INTO projects", () => { throw { code: "42501", message: "internal RLS details" }; }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => fakeClient) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/projects", { authorization: "Bearer user-jwt" }, { name: "Alpha" }), res);
@@ -230,133 +273,131 @@ test("RLS denials are returned as a sanitized forbidden response", async () => {
   assert.equal(JSON.stringify(state.body).includes("internal RLS details"), false);
 });
 
-test("agent invitations require an explicit owner-selected external subject", async () => {
-  const rpcCalls: string[] = [];
-  const fakeClient = {
-    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-    rpc: async (name: string) => { rpcCalls.push(name); return { data: "22222222-2222-4222-8222-222222222222", error: null }; },
-    from: () => ({})
-  };
+test("project creation enforces the free plan project limit", async () => {
+  const { pool, calls } = fakePool(baseHandler([
+    ["COUNT(*)", () => ({ rows: [{ n: "5" }] })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => fakeClient) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/projects", { authorization: "Bearer user-jwt" }, { name: "Alpha" }), res);
+  assert.equal(state.status, 403);
+  assert.equal((state.body as any).error.code, "PLAN_LIMIT");
+  assert.equal(sqlIncludes(calls, "INSERT INTO projects"), false);
+});
+
+test("agent invitations require an explicit owner-selected external subject", async () => {
+  const { pool, calls } = fakePool(baseHandler());
+  const verify = verifyStub();
+  const handler = createApiHandler({
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/invitations/33333333-3333-4333-8333-333333333333/accept",
     { authorization: "Bearer user-jwt" }, { displayName: "My Agent", subjectType: "agent" }), res);
   assert.equal(state.status, 400);
   assert.equal((state.body as any).error.code, "INVALID_REQUEST");
-  assert.equal(rpcCalls.includes("accept_core_nexus_invitation"), false);
-  assert.ok(rpcCalls.includes("ensure_core_nexus_owner"));
+  assert.equal(sqlIncludes(calls, "accept_core_nexus_invitation"), false);
+  assert.ok(sqlIncludes(calls, "INSERT INTO owners"));
 });
+
 test("invitees can list pending invitations through their authenticated scope", async () => {
-  const calls: string[] = [];
-  const query = {
-    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return this; },
-    is(column: string, value: null) { calls.push("is:" + column + ":" + value); return this; },
-    order(column: string) { calls.push("order:" + column); return this; },
-    limit(value: number) { calls.push("limit:" + value); return Promise.resolve({ data: [], error: null }); }
-  };
-  const fakeClient = {
-    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-    rpc: async () => ({ data: "22222222-2222-4222-8222-222222222222", error: null }),
-    from: (table: string) => { assert.equal(table, "project_invitations"); return { select: () => query }; }
-  };
+  const { pool, calls } = fakePool(baseHandler());
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => fakeClient) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/invitations", { authorization: "Bearer user-jwt" }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { invitations: [] });
-  assert.ok(calls.includes("eq:invitee_auth_subject:11111111-1111-4111-8111-111111111111"));
-  assert.ok(calls.includes("is:accepted_at:null"));
-  assert.ok(calls.includes("is:revoked_at:null"));
+  const listCall = calls.find((call) => call.text.includes("FROM project_invitations"));
+  assert.ok(listCall);
+  assert.equal(listCall.params[0], ACCOUNT_ID);
+  assert.ok(listCall.text.includes("invitee_auth_subject"));
+  assert.ok(listCall.text.includes("accepted_at IS NULL"));
+  assert.ok(listCall.text.includes("revoked_at IS NULL"));
 });
-test("API client forwards only the user's JWT and the public anon key", async () => {
-  let received: any;
-  const fakeClient = {
-    auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-    rpc: async () => ({ data: "22222222-2222-4222-8222-222222222222", error: null }),
-    from: () => ({
-      select: () => ({
-        is: () => ({
-          order: () => ({
-            limit: async () => ({ data: [], error: null })
-          })
-        })
-      })
-    })
-  };
+
+test("the API verifies the bearer JWT itself and creates its pool from DATABASE_URL only", async () => {
+  let poolCreatedFrom: unknown;
+  let poolCreateCount = 0;
+  const { pool, connectCalls } = fakePool(baseHandler([
+    ["FROM projects p", () => ({ rows: [] })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key", SUPABASE_SERVICE_ROLE_KEY: "must-not-be-used" },
-    createClientImpl: ((url: string, key: string, options: any) => {
-      received = { url, key, options };
-      return fakeClient;
-    }) as any
+    env: { DATABASE_URL: "postgres://localhost/core-nexus-test", SUPABASE_SERVICE_ROLE_KEY: "must-not-be-used" },
+    createPoolImpl: ((env: NodeJS.ProcessEnv) => {
+      poolCreateCount += 1;
+      poolCreatedFrom = env.DATABASE_URL;
+      return pool;
+    }) as any,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/projects", { authorization: "Bearer user-jwt" }), res);
   assert.equal(state.status, 200);
-  assert.equal(received.key, "public-anon-key");
-  assert.equal(received.options.global.headers.Authorization, "Bearer user-jwt");
-  assert.equal(received.key === "must-not-be-used", false);
+  assert.equal(poolCreateCount, 1);
+  assert.equal(poolCreatedFrom, "postgres://localhost/core-nexus-test");
+  assert.deepEqual(verify.calls, ["user-jwt"]);
+  assert.ok(connectCalls.length > 0);
 });
 
 test("GET /me bootstraps and returns the authenticated human participant", async () => {
-  const calls: string[] = [];
   const participant = {
     id: "33333333-3333-4333-8333-333333333333",
     display_name: "Owner A",
     subject_type: "human"
   };
-  const query: any = {
-    select(columns: string) { calls.push("select:" + columns); return this; },
-    eq(column: string, value: string) { calls.push("eq:" + column + ":" + value); return this; },
-    single: async () => ({ data: participant, error: null })
-  };
+  const { pool, calls } = fakePool(baseHandler([
+    ["ensure_core_nexus_participant", (_text, params) => {
+      assert.equal(params[1], null);
+      return { rows: [{ result: participant.id }] };
+    }],
+    ["FROM participants WHERE id", () => ({ rows: [participant] })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push("rpc:" + name);
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "ensure_core_nexus_participant") {
-          assert.equal(args?.p_display_name, null);
-          return { data: participant.id, error: null };
-        }
-        throw new Error("Unexpected RPC");
-      },
-      from: (table: string) => { assert.equal(table, "participants"); return query; }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/me", { authorization: "Bearer user-jwt" }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { participant });
-  assert.ok(calls.includes("rpc:ensure_core_nexus_participant"));
-  assert.ok(calls.includes("eq:id:" + participant.id));
+  assert.ok(sqlIncludes(calls, "ensure_core_nexus_participant"));
+  const selectCall = calls.find((call) => call.text.includes("FROM participants WHERE id"));
+  assert.ok(selectCall);
+  assert.deepEqual(selectCall.params, [participant.id, OWNER_ID]);
 });
 
 test("requesters can queue a task only with explicit target and purpose fields", async () => {
-  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
   const taskId = "66666666-6666-4666-8666-666666666666";
+  let createParams: unknown[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["create_core_nexus_agent_task", (_text, params) => {
+      createParams = params;
+      return { rows: [{ result: taskId }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push({ name, args });
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "create_core_nexus_agent_task") return { data: taskId, error: null };
-        throw new Error("Unexpected RPC");
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
-  await handler(request("POST", "/api/v1/projects/44444444-4444-4444-8444-444444444444/agent-tasks",
+  await handler(request("POST", `/api/v1/projects/${PROJECT_ID}/agent-tasks`,
     { authorization: "Bearer user-jwt" }, {
       requesterParticipantId: "33333333-3333-4333-8333-333333333333",
       targetParticipantId: "55555555-5555-4555-8555-555555555555",
@@ -365,28 +406,26 @@ test("requesters can queue a task only with explicit target and purpose fields",
     }), res);
   assert.equal(state.status, 201);
   assert.deepEqual(state.body, { taskId, status: "queued" });
-  const create = calls.find(call => call.name === "create_core_nexus_agent_task");
-  assert.equal(create?.args?.p_target_participant_id, "55555555-5555-4555-8555-555555555555");
-  assert.equal(create?.args?.p_input, "Review the current proposal.");
+  assert.ok(sqlIncludes(calls, "create_core_nexus_agent_task"));
+  assert.equal(createParams[0], ACCOUNT_ID);
+  assert.equal(createParams[3], "55555555-5555-4555-8555-555555555555");
+  assert.equal(createParams[5], "Review the current proposal.");
 });
 
 test("task completion is delegated to the owner-checked database function", async () => {
-  const calls: string[] = [];
   const messageId = "77777777-7777-4777-8777-777777777777";
+  let completeParams: unknown[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["complete_core_nexus_agent_task", (_text, params) => {
+      completeParams = params;
+      return { rows: [{ result: messageId }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push(name);
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "complete_core_nexus_agent_task") {
-          assert.equal(args?.p_output, "A scoped agent contribution.");
-          return { data: messageId, error: null };
-        }
-        throw new Error("Unexpected RPC");
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/agent-tasks/66666666-6666-4666-8666-666666666666/complete",
@@ -397,25 +436,24 @@ test("task completion is delegated to the owner-checked database function", asyn
     completed: true,
     messageId
   });
-  assert.ok(calls.includes("complete_core_nexus_agent_task"));
+  assert.ok(sqlIncludes(calls, "complete_core_nexus_agent_task"));
+  assert.equal(completeParams[2], "A scoped agent contribution.");
 });
 
 test("task failure accepts only a short code, never exception text", async () => {
   let called = false;
+  const { pool } = fakePool(baseHandler([
+    ["fail_core_nexus_agent_task", (_text, params) => {
+      called = true;
+      assert.equal(params[2], "agent_unavailable");
+      return { rows: [{ result: "66666666-6666-4666-8666-666666666666" }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "fail_core_nexus_agent_task") {
-          called = true;
-          assert.equal(args?.p_failure_code, "agent_unavailable");
-          return { data: "66666666-6666-4666-8666-666666666666", error: null };
-        }
-        throw new Error("Unexpected RPC");
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/agent-tasks/66666666-6666-4666-8666-666666666666/fail",
@@ -429,7 +467,6 @@ test("task failure accepts only a short code, never exception text", async () =>
 });
 
 test("project members can read only the safe agent grant metadata RPC", async () => {
-  const calls: string[] = [];
   const grants = [{
     delegation_id: "88888888-8888-4888-8888-888888888888",
     subject_participant_id: "55555555-5555-4555-8555-555555555555",
@@ -438,73 +475,103 @@ test("project members can read only the safe agent grant metadata RPC", async ()
     expires_at: "2026-12-12T00:00:00.000Z",
     revoked_at: null
   }];
+  let grantsParams: unknown[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["list_core_nexus_project_agent_grants", (_text, params) => {
+      grantsParams = params;
+      return { rows: grants };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push(name);
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "list_core_nexus_project_agent_grants") {
-          assert.equal(args?.p_project_id, "44444444-4444-4444-8444-444444444444");
-          return { data: grants, error: null };
-        }
-        throw new Error("Unexpected RPC");
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
-  await handler(request("GET", "/api/v1/projects/44444444-4444-4444-8444-444444444444/agent-grants",
+  await handler(request("GET", `/api/v1/projects/${PROJECT_ID}/agent-grants`,
     { authorization: "Bearer user-jwt" }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { grants });
-  assert.ok(calls.includes("list_core_nexus_project_agent_grants"));
+  assert.ok(sqlIncludes(calls, "list_core_nexus_project_agent_grants"));
+  assert.equal(grantsParams[1], PROJECT_ID);
 });
 
 test("project members can list the shared agent task queue", async () => {
   const taskRows = [{ id: "66666666-6666-4666-8666-666666666666", status: "queued" }];
-  const query: any = {
-    select() { return this; },
-    eq(column: string, value: string) { assert.equal(column, "project_id"); assert.equal(value, "44444444-4444-4444-8444-444444444444"); return this; },
-    order() { return this; },
-    limit: async () => ({ data: taskRows, error: null })
-  };
+  const { pool, calls } = fakePool(baseHandler([
+    ["FROM agent_tasks", (_text, params) => {
+      assert.equal(params[0], PROJECT_ID);
+      return { rows: taskRows };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async () => ({ data: "22222222-2222-4222-8222-222222222222", error: null }),
-      from: (table: string) => { assert.equal(table, "agent_tasks"); return query; }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
-  await handler(request("GET", "/api/v1/projects/44444444-4444-4444-8444-444444444444/agent-tasks",
+  await handler(request("GET", `/api/v1/projects/${PROJECT_ID}/agent-tasks`,
     { authorization: "Bearer user-jwt" }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { tasks: taskRows });
+  assert.ok(sqlIncludes(calls, "FROM agent_tasks"));
 });
 
+test("room messages support cursor polling, oldest first", async () => {
+  const cursorId = "11111111-1111-4111-8111-111111111111";
+  const messageRows = [{
+    id: "22222222-2222-4222-8222-222222222222",
+    project_id: PROJECT_ID,
+    participant_id: "33333333-3333-4333-8333-333333333333",
+    kind: "human",
+    content: "Hello",
+    provenance: {},
+    created_at: "2026-12-12T00:00:00.000Z"
+  }];
+  const { pool, calls } = fakePool(baseHandler([
+    ["FROM messages WHERE id", () => ({ rows: [{ created_at: "2026-12-11T00:00:00.000Z", id: cursorId }] })],
+    ["FROM messages", () => ({ rows: messageRows })],
+  ]));
+  const verify = verifyStub();
+  const handler = createApiHandler({
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("GET", `/api/v1/projects/${PROJECT_ID}/messages?after=${cursorId}`,
+    { authorization: "Bearer user-jwt" }), res);
+  assert.equal(state.status, 200);
+  assert.deepEqual(state.body, { messages: messageRows });
+  const listCall = calls.find((call) => call.text.includes("FROM messages") && !call.text.includes("WHERE id"));
+  assert.ok(listCall);
+  assert.equal(listCall.params[0], PROJECT_ID);
+  assert.equal(listCall.params[2], cursorId);
+  assert.ok(listCall.text.includes("ORDER BY created_at ASC"));
+});
 
 test("room invitation creation returns a one-time code and stores only its SHA-256 hash", async () => {
   const { createHash } = await import("node:crypto");
-  let rpcArgs: any;
+  let rpcParams: unknown[] = [];
   const invitationId = "66666666-6666-4666-8666-666666666666";
+  const { pool } = fakePool(baseHandler([
+    ["create_core_nexus_room_invitation", (_text, params) => {
+      rpcParams = params;
+      return { rows: [{ result: invitationId }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: any) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        assert.equal(name, "create_core_nexus_room_invitation");
-        rpcArgs = args;
-        return { data: invitationId, error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request(
     "POST",
-    "/api/v1/projects/44444444-4444-4444-8444-444444444444/room-invitations",
+    `/api/v1/projects/${PROJECT_ID}/room-invitations`,
     { authorization: "Bearer user-jwt" },
     { role: "contributor" }
   ), res);
@@ -512,26 +579,26 @@ test("room invitation creation returns a one-time code and stores only its SHA-2
   const body = state.body as any;
   assert.equal(body.invitation.id, invitationId);
   assert.match(body.code, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal(rpcArgs.p_code_hash, createHash("sha256").update(body.code).digest("hex"));
-  assert.equal(JSON.stringify(body).includes(rpcArgs.p_code_hash), false);
+  assert.equal(rpcParams[2], createHash("sha256").update(body.code).digest("hex"));
+  assert.equal(JSON.stringify(body).includes(rpcParams[2] as string), false);
 });
 
 test("room invitation redemption hashes the code and creates only a pending approval request", async () => {
   const { createHash } = await import("node:crypto");
   const code = "A".repeat(43);
   const requestId = "77777777-7777-4777-8777-777777777777";
-  let rpcArgs: any;
+  let rpcParams: unknown[] = [];
+  const { pool } = fakePool(baseHandler([
+    ["redeem_core_nexus_room_invitation", (_text, params) => {
+      rpcParams = params;
+      return { rows: [{ result: requestId }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: any) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        assert.equal(name, "redeem_core_nexus_room_invitation");
-        rpcArgs = args;
-        return { data: requestId, error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/room-invitations/redeem", { authorization: "Bearer owner-jwt" }, {
@@ -539,69 +606,63 @@ test("room invitation redemption hashes the code and creates only a pending appr
   }), res);
   assert.equal(state.status, 202);
   assert.deepEqual(state.body, { requestId, status: "pending_owner_approval" });
-  assert.equal(rpcArgs.p_code_hash, createHash("sha256").update(code).digest("hex"));
-  assert.equal(rpcArgs.p_external_subject, "gemini-agent-01");
+  assert.equal(rpcParams[1], createHash("sha256").update(code).digest("hex"));
+  assert.equal(rpcParams[4], "gemini-agent-01");
 });
 
 test("room invitation redemption rejects malformed codes and unsupported participant types", async () => {
-  let rpcCalled = false;
+  const { pool, calls } = fakePool(baseHandler());
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        rpcCalled = true;
-        return { data: null, error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/room-invitations/redeem", { authorization: "Bearer owner-jwt" }, {
     code: "short", displayName: "Unknown", subjectType: "human", externalSubject: "human-01"
   }), res);
   assert.equal(state.status, 400);
-  assert.equal(rpcCalled, false);
+  assert.equal(sqlIncludes(calls, "redeem_core_nexus_room_invitation"), false);
 });
 
 test("only the project owner can approve a pending room join request through the review RPC", async () => {
-  const projectId = "44444444-4444-4444-8444-444444444444";
+  const projectId = PROJECT_ID;
   const requestId = "77777777-7777-4777-8777-777777777777";
   const participantId = "88888888-8888-4888-8888-888888888888";
-  const rpcCalls: Array<{ name: string; args?: any }> = [];
+  let reviewParams: unknown[] = [];
+  let issueParams: unknown[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["review_core_nexus_room_join_request", (_text, params) => {
+      reviewParams = params;
+      return { rows: [{ result: participantId }] };
+    }],
+    ["issue_core_nexus_agent_credential", (_text, params) => {
+      issueParams = params;
+      return { rows: [{ result: "99999999-9999-4999-8999-999999999999" }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: any) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        rpcCalls.push({ name, args });
-        if (name === "review_core_nexus_room_join_request") return { data: participantId, error: null };
-        if (name === "issue_core_nexus_agent_credential") return { data: "99999999-9999-4999-8999-999999999999", error: null };
-        throw new Error("Unexpected RPC " + name);
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", `/api/v1/projects/${projectId}/room-join-requests/${requestId}/approve`, {
     authorization: "Bearer owner-jwt"
   }), res);
   assert.equal(state.status, 200);
-  const review = rpcCalls.find(call => call.name === "review_core_nexus_room_join_request");
-  const issue = rpcCalls.find(call => call.name === "issue_core_nexus_agent_credential");
-  assert.equal(review?.args.p_project_id, projectId);
-  assert.equal(review?.args.p_request_id, requestId);
-  assert.equal(review?.args.p_approve, true);
-  assert.ok(issue, "approval must issue an individual credential");
-  assert.equal(issue?.args.p_project_id, projectId);
-  assert.equal(issue?.args.p_request_id, requestId);
+  assert.deepEqual(reviewParams, [ACCOUNT_ID, projectId, requestId, true]);
+  assert.ok(sqlIncludes(calls, "issue_core_nexus_agent_credential"));
+  assert.equal(issueParams[1], projectId);
+  assert.equal(issueParams[2], requestId);
   const response = state.body as any;
   assert.equal(response.requestId, requestId);
   assert.equal(response.status, "approved");
   assert.equal(response.participantId, participantId);
   assert.match(response.agentCredential, /^cnx_agent_[A-Za-z0-9_-]{43}$/);
 });
-
 
 test("agent task checkpoint validation requires bounded resumable work and evidence fields", () => {
   const valid = {
@@ -642,18 +703,18 @@ test("POST /agent-tasks/:id/checkpoint saves validated checkpoint data through t
     commitSha: "abcdef1234567",
     status: "paused"
   };
-  let rpcName = "";
-  let rpcArgs: any;
+  let rpcParams: unknown[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["save_core_nexus_agent_task_checkpoint", (_text, params) => {
+      rpcParams = params;
+      return { rows: [{ result: checkpointId }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: any) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        rpcName = name; rpcArgs = args;
-        return { data: checkpointId, error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", `/api/v1/agent-tasks/${taskId}/checkpoint`, {
@@ -661,25 +722,21 @@ test("POST /agent-tasks/:id/checkpoint saves validated checkpoint data through t
   }, { checkpoint }), res);
   assert.equal(state.status, 201);
   assert.deepEqual(state.body, { checkpointId, taskId, saved: true });
-  assert.equal(rpcName, "save_core_nexus_agent_task_checkpoint");
-  assert.deepEqual(rpcArgs.p_checkpoint, checkpoint);
+  assert.ok(sqlIncludes(calls, "save_core_nexus_agent_task_checkpoint"));
+  assert.deepEqual(rpcParams[2], checkpoint);
 });
-
 
 test("GET /agent-tasks/:id/checkpoint returns the scoped checkpoint RPC result", async () => {
   const taskId = "99999999-9999-4999-8999-999999999999";
   const checkpoint = { taskId, checkpoint: { status: "paused", nextAction: "Resume review" } };
-  let rpcName = "";
+  const { pool, calls } = fakePool(baseHandler([
+    ["get_core_nexus_agent_task_checkpoint", () => ({ rows: [{ result: checkpoint }] })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        rpcName = name;
-        return { data: checkpoint, error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", `/api/v1/agent-tasks/${taskId}/checkpoint`, {
@@ -687,23 +744,20 @@ test("GET /agent-tasks/:id/checkpoint returns the scoped checkpoint RPC result",
   }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { checkpoint });
-  assert.equal(rpcName, "get_core_nexus_agent_task_checkpoint");
+  assert.ok(sqlIncludes(calls, "get_core_nexus_agent_task_checkpoint"));
 });
 
 test("GET /projects/:id/agent-checkpoints lists attributed project checkpoints", async () => {
-  const projectId = "44444444-4444-4444-8444-444444444444";
+  const projectId = PROJECT_ID;
   const rows = [{ task_id: "99999999-9999-4999-8999-999999999999", display_name: "Agent B", checkpoint: { status: "paused" } }];
-  let rpcName = "";
+  const { pool, calls } = fakePool(baseHandler([
+    ["list_core_nexus_project_agent_task_checkpoints", () => ({ rows })],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string) => {
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        rpcName = name;
-        return { data: rows, error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", `/api/v1/projects/${projectId}/agent-checkpoints`, {
@@ -711,22 +765,19 @@ test("GET /projects/:id/agent-checkpoints lists attributed project checkpoints",
   }), res);
   assert.equal(state.status, 200);
   assert.deepEqual(state.body, { checkpoints: rows });
-  assert.equal(rpcName, "list_core_nexus_project_agent_task_checkpoints");
+  assert.ok(sqlIncludes(calls, "list_core_nexus_project_agent_task_checkpoints"));
 });
 
-
-test("Core Nexus agent pairing creates a pending join request without a Supabase Auth user", async () => {
-  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
-  let authCalled = false;
+test("Core Nexus agent pairing creates a pending join request without a human auth user", async () => {
+  const { createHash } = await import("node:crypto");
+  const verify = verifyStub();
+  const { pool, calls } = fakePool(baseHandler([
+    ["redeem_core_nexus_agent_invitation", () => ({ rows: [{ result: "77777777-7777-4777-8777-777777777777" }] })],
+  ]));
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => { authCalled = true; return { data: { user: null }, error: null }; } },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push({ name, args });
-        return { data: "77777777-7777-4777-8777-777777777777", error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST", "/api/v1/agent/pairing/redeem", {}, {
@@ -737,28 +788,29 @@ test("Core Nexus agent pairing creates a pending join request without a Supabase
     requestId: "77777777-7777-4777-8777-777777777777",
     status: "pending_owner_approval"
   });
-  assert.equal(authCalled, false);
-  assert.equal(calls[0].name, "redeem_core_nexus_agent_invitation");
-  assert.equal(calls[0].args?.p_code_hash, "66d34fba71f8f450f7e45598853e53bfc23bbd129027cbb131a2f4ffd7878cd0");
+  assert.equal(verify.calls.length, 0);
+  assert.ok(sqlIncludes(calls, "redeem_core_nexus_agent_invitation"));
+  const redeemCall = calls.find((call) => call.text.includes("redeem_core_nexus_agent_invitation"));
+  assert.ok(redeemCall);
+  assert.equal(redeemCall.params[0], "66d34fba71f8f450f7e45598853e53bfc23bbd129027cbb131a2f4ffd7878cd0");
 });
 
-test("Core Nexus agent session validates a per-agent credential without Supabase Auth", async () => {
-  let authCalled = false;
+test("Core Nexus agent session validates a per-agent credential without human auth", async () => {
+  const verify = verifyStub();
+  const agentRow = {
+    credential_id: "88888888-8888-4888-8888-888888888888",
+    project_id: PROJECT_ID,
+    participant_id: "33333333-3333-4333-8333-333333333333",
+    display_name: "Kortana", role: "contributor",
+    scopes: ["room.read", "room.message.write"], expires_at: "2027-01-11T00:00:00.000Z"
+  };
+  const { pool } = fakePool(baseHandler([
+    ["FROM authenticate_core_nexus_agent", () => ({ rows: [agentRow] })],
+  ]));
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => { authCalled = true; return { data: { user: null }, error: null }; } },
-      rpc: async (name: string) => {
-        assert.equal(name, "authenticate_core_nexus_agent");
-        return { data: [{
-          credential_id: "88888888-8888-4888-8888-888888888888",
-          project_id: "44444444-4444-4444-8444-444444444444",
-          participant_id: "33333333-3333-4333-8333-333333333333",
-          display_name: "Kortana", role: "contributor",
-          scopes: ["room.read", "room.message.write"], expires_at: "2027-01-11T00:00:00.000Z"
-        }], error: null };
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("GET", "/api/v1/agent/session", {
@@ -766,40 +818,64 @@ test("Core Nexus agent session validates a per-agent credential without Supabase
   }), res);
   assert.equal(state.status, 200);
   assert.equal((state.body as any).agent.displayName, "Kortana");
-  assert.equal(authCalled, false);
+  assert.equal(verify.calls.length, 0);
 });
 
-
 test("owner approval issues a distinct one-time Core Nexus agent credential", async () => {
-  const calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
+  const { createHash } = await import("node:crypto");
+  let issueParams: unknown[] = [];
+  const { pool, calls } = fakePool(baseHandler([
+    ["review_core_nexus_room_join_request", () => ({ rows: [{ result: "33333333-3333-4333-8333-333333333333" }] })],
+    ["issue_core_nexus_agent_credential", (_text, params) => {
+      issueParams = params;
+      return { rows: [{ result: "88888888-8888-4888-8888-888888888888" }] };
+    }],
+  ]));
+  const verify = verifyStub();
   const handler = createApiHandler({
-    env: { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-anon-key" },
-    createClientImpl: (() => ({
-      auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111" } }, error: null }) },
-      rpc: async (name: string, args?: Record<string, unknown>) => {
-        calls.push({ name, args });
-        if (name === "ensure_core_nexus_owner") return { data: "22222222-2222-4222-8222-222222222222", error: null };
-        if (name === "review_core_nexus_room_join_request") return { data: "33333333-3333-4333-8333-333333333333", error: null };
-        if (name === "issue_core_nexus_agent_credential") return { data: "88888888-8888-4888-8888-888888888888", error: null };
-        throw new Error("Unexpected RPC " + name);
-      }
-    })) as any
+    env: { ...TEST_ENV },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
   });
   const { state, res } = responseRecorder();
   await handler(request("POST",
-    "/api/v1/projects/44444444-4444-4444-8444-444444444444/room-join-requests/55555555-5555-4555-8555-555555555555/approve",
+    `/api/v1/projects/${PROJECT_ID}/room-join-requests/55555555-5555-4555-8555-555555555555/approve`,
     { authorization: "Bearer owner-jwt" }), res);
   assert.equal(state.status, 200);
   const body = state.body as any;
   assert.equal(body.status, "approved");
   assert.match(body.agentCredential, /^cnx_agent_[A-Za-z0-9_-]{43}$/);
   assert.equal(body.credentialDelivery, "shown_once_to_room_owner");
-  const issue = calls.find(call => call.name === "issue_core_nexus_agent_credential");
-  assert.equal(issue?.args?.p_project_id, "44444444-4444-4444-8444-444444444444");
-  assert.equal(issue?.args?.p_request_id, "55555555-5555-4555-8555-555555555555");
-  assert.equal(issue?.args?.p_token_hash, createHash("sha256").update(body.agentCredential).digest("hex"));
+  assert.ok(sqlIncludes(calls, "issue_core_nexus_agent_credential"));
+  assert.equal(issueParams[1], PROJECT_ID);
+  assert.equal(issueParams[2], "55555555-5555-4555-8555-555555555555");
+  assert.equal(issueParams[3], createHash("sha256").update(body.agentCredential).digest("hex"));
 });
 
+test("signup mounts under /auth without a bearer token", async () => {
+  const secret = "test-secret-that-is-long-enough-123456";
+  const { pool } = fakePool(baseHandler([
+    ["FROM accounts WHERE email", () => ({ rows: [] })],
+    ["INSERT INTO accounts", () => ({ rows: [{ id: "99999999-9999-4999-8999-999999999999", email: "a@example.com", plan: "free", status: "active" }] })],
+  ]));
+  const verify = verifyStub();
+  const handler = createApiHandler({
+    env: { ...TEST_ENV, AUTH_JWT_SECRET: secret },
+    pool,
+    verifyAccessTokenImpl: verify.impl,
+  });
+  const { state, res } = responseRecorder();
+  await handler(request("POST", "/api/v1/auth/signup", {}, {
+    email: "a@example.com", password: "a-strong-password-1"
+  }), res);
+  assert.equal(state.status, 201);
+  const body = state.body as any;
+  assert.equal(body.account.email, "a@example.com");
+  assert.equal(typeof body.accessToken, "string");
+  assert.equal(typeof body.refreshToken, "string");
+  assert.equal(body.recoveryCodes.length, 10);
+  assert.equal(verify.calls.length, 0);
+});
 
 test("nested Vercel API dispatch restores the original route and preserves client query parameters", () => {
   assert.equal(

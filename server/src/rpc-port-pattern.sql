@@ -1,0 +1,59 @@
+-- Port pattern for the Core Nexus RPC functions (Supabase -> plain Postgres).
+-- DOCUMENTATION ONLY — this file is not applied to any database.
+-- The full ported set lives in server/src/rpc-functions.sql (apply after
+-- server/src/schema.sql). The four definitions that used to be inlined
+-- below (current_owner_id, ensure_core_nexus_owner, is_project_member,
+-- authenticate_core_nexus_agent) moved there verbatim so the set exists
+-- in exactly one place.
+--
+-- The mechanical transform, applied to every function that used auth.uid():
+--   1. Add p_actor_auth_subject TEXT as the FIRST parameter.
+--   2. Replace auth.uid()::text with p_actor_auth_subject, and thread the
+--      actor through every internal helper call (current_owner_id(),
+--      is_project_owner(), is_project_member(), ensure_core_nexus_owner(),
+--      ensure_core_nexus_participant()).
+--   3. Keep SECURITY DEFINER + SET search_path = public, pg_temp.
+--   4. The API passes the verified JWT subject on every call; the function
+--      never trusts a caller-supplied owner id.
+-- Functions that never used auth.uid() are unchanged:
+--   redeem_core_nexus_agent_invitation, authenticate_core_nexus_agent,
+--   list_core_nexus_agent_messages, post_core_nexus_agent_message.
+--
+-- Ported function inventory (all 32, in server/src/rpc-functions.sql):
+--   nexus_private.current_owner_id, is_project_owner, is_project_member,
+--   can_view_participant, has_active_delegation, can_view_gateway_invocation,
+--   is_voice_session_member
+--   public.ensure_core_nexus_owner, ensure_core_nexus_participant,
+--   accept_core_nexus_invitation, revoke_core_nexus_delegation,
+--   register_core_nexus_gateway_participant (20261211000700 version,
+--   supersedes 20261211000600),
+--   create_core_nexus_agent_task, claim_core_nexus_agent_task,
+--   complete_core_nexus_agent_task, fail_core_nexus_agent_task,
+--   cancel_core_nexus_agent_task, list_core_nexus_project_agent_grants,
+--   create_core_nexus_room_invitation, redeem_core_nexus_room_invitation,
+--   list_core_nexus_room_join_requests, review_core_nexus_room_join_request,
+--   revoke_core_nexus_room_invitation,
+--   save_core_nexus_agent_task_checkpoint,
+--   get_core_nexus_agent_task_checkpoint,
+--   list_core_nexus_project_agent_task_checkpoints,
+--   redeem_core_nexus_agent_invitation, issue_core_nexus_agent_credential,
+--   authenticate_core_nexus_agent, list_core_nexus_agent_messages,
+--   post_core_nexus_agent_message, revoke_core_nexus_agent_credential
+--
+-- One deliberate deviation: ensure_core_nexus_participant() lost its
+-- auth.jwt() ->> 'name' / 'email' display-name fallback. auth.jwt() is
+-- Supabase-only and does not exist in plain Postgres; the API supplies
+-- the display name, so the fallback is 'Member'. See rpc-functions.sql.
+--
+-- The 32 RLS policies are NOT ported. Their predicates become API-layer
+-- checks in server/src/db.ts (isProjectMember / isProjectOwner) applied to
+-- the direct table queries in server/src/api.ts (projects, messages,
+-- project_memberships, delegations, agent_tasks, voice_sessions,
+-- voice_consents, project_invitations). The RPCs already enforce
+-- membership internally, so the policies were defense-in-depth for those
+-- paths; the direct queries are the ones that must gain explicit checks.
+--
+-- Also deliberately not ported: REVOKE/GRANT ... TO anon/authenticated
+-- lines (Supabase roles, absent in plain Postgres — the API is the only
+-- DB client) and the supabase_realtime publication block (Realtime is
+-- gone by design; polling replaces it).
