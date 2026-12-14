@@ -11,13 +11,17 @@ data class AgentConfig(
 
 enum class NexusMode { PANEL, DEBATE }
 
+/**
+ * Exactly two app themes. LIGHT is blue marble with a white interior;
+ * DARK is black stone with crimson marble veins. The four extra schemes
+ * (MIDNIGHT, LIGHT "Clean Light", FOREST, PURPLE_DREAM) were removed in the
+ * Dec 2026 UI redesign: they had no marble artwork and were near-duplicates
+ * of each other and of the two marble themes. See model/Theme.kt for the
+ * user-facing preference (System / Light / Dark) and legacy migration.
+ */
 enum class NexusTheme(val label: String, val isDark: Boolean) {
-    BLUE_MARBLE("Blue & White Marble", false),
-    RED_MARBLE("Red & Black Marble", true),
-    MIDNIGHT("Midnight", true),
-    LIGHT("Clean Light", false),
-    FOREST("Forest", true),
-    PURPLE_DREAM("Purple Dream", true)
+    LIGHT("Blue Marble · Light", false),
+    DARK("Black & Red Marble", true)
 }
 
 data class AgentReply(

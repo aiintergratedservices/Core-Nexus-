@@ -1,8 +1,6 @@
 package com.corenexus.mobile.data
 
 import com.corenexus.mobile.BuildConfig
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -10,11 +8,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.time.Instant
-import java.time.temporal.ChronoUnit
-import java.util.Base64
 import java.net.URL
 
 data class HostedProject(
@@ -122,8 +115,13 @@ data class HostedVoiceConsent(
 
 class HostedApiException(val statusCode: Int, message: String) : Exception(message)
 
+/**
+ * Hosted collaboration API client. Auth is Core Nexus email+password
+ * (CnxAuthRepository JWTs) against the production API origin; there is
+ * no Supabase client in the app anymore.
+ */
 class HostedApiClient(
-    private val supabase: SupabaseClient,
+    private val auth: CnxAuthRepository,
     private val baseUrl: String = BuildConfig.NEXUS_API_BASE_URL
 ) {
     companion object {
@@ -546,19 +544,19 @@ class HostedApiClient(
     suspend fun createRoomInvitation(projectId: String, role: String = "contributor"): HostedRoomInvitation {
         requireUuid(projectId)
         require(role in setOf("contributor", "observer"))
-        val code = newUrlSecret()
-        val expiresAt = Instant.now().plus(6, ChronoUnit.DAYS).plus(23, ChronoUnit.HOURS).toString()
-        val raw = supabaseRpc(
-            "create_core_nexus_room_invitation",
-            JSONObject()
-                .put("p_project_id", projectId)
-                .put("p_code_hash", sha256Hex(code))
-                .put("p_role", role)
-                .put("p_expires_at", expiresAt)
+        // The server generates the code and stores only its hash.
+        val response = request(
+            "POST", "/projects/$projectId/room-invitations",
+            JSONObject().put("role", role)
         )
-        val invitationId = org.json.JSONTokener(raw).nextValue() as? String
-            ?: throw HostedApiException(502, "Supabase returned an invalid invitation ID.")
-        return HostedRoomInvitation(invitationId, projectId, role, expiresAt, code)
+        val invitation = response.getJSONObject("invitation")
+        return HostedRoomInvitation(
+            invitation.getString("id"),
+            invitation.optString("projectId", projectId),
+            invitation.optString("role", role),
+            invitation.optString("expiresAt"),
+            response.getString("code")
+        )
     }
 
     suspend fun redeemRoomInvitation(
@@ -584,11 +582,8 @@ class HostedApiClient(
 
     suspend fun listRoomJoinRequests(projectId: String): List<HostedRoomJoinRequest> {
         requireUuid(projectId)
-        val raw = supabaseRpc(
-            "list_core_nexus_room_join_requests",
-            JSONObject().put("p_project_id", projectId)
-        )
-        val array = JSONArray(raw)
+        val response = request("GET", "/projects/$projectId/room-join-requests")
+        val array = response.optJSONArray("requests") ?: JSONArray()
         return (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             HostedRoomJoinRequest(
@@ -608,95 +603,23 @@ class HostedApiClient(
     suspend fun reviewRoomJoinRequest(projectId: String, requestId: String, approve: Boolean): String? {
         requireUuid(projectId)
         requireUuid(requestId)
-        supabaseRpc(
-            "review_core_nexus_room_join_request",
+        // On approval the server issues the one-time agent credential and
+        // returns it exactly once for the owner to deliver.
+        val action = if (approve) "approve" else "reject"
+        val response = request(
+            "POST", "/projects/$projectId/room-join-requests/$requestId/$action",
             JSONObject()
-                .put("p_project_id", projectId)
-                .put("p_request_id", requestId)
-                .put("p_approve", approve)
         )
         if (!approve) return null
-
-        val credential = "cnx_agent_" + newUrlSecret()
-        val expiresAt = Instant.now().plus(29, ChronoUnit.DAYS).plus(23, ChronoUnit.HOURS).toString()
-        val raw = supabaseRpc(
-            "issue_core_nexus_agent_credential",
-            JSONObject()
-                .put("p_project_id", projectId)
-                .put("p_request_id", requestId)
-                .put("p_token_hash", sha256Hex(credential))
-                .put("p_expires_at", expiresAt)
-        )
-        org.json.JSONTokener(raw).nextValue() as? String
-            ?: throw HostedApiException(502, "Supabase did not confirm the agent credential.")
-        return credential
+        return response.optString("agentCredential").takeIf { it.isNotBlank() }
+            ?: throw HostedApiException(502, "The API did not confirm the agent credential.")
     }
 
     suspend fun revokeRoomInvitation(projectId: String, invitationId: String) {
         requireUuid(projectId)
         requireUuid(invitationId)
-        supabaseRpc(
-            "revoke_core_nexus_room_invitation",
-            JSONObject().put("p_project_id", projectId).put("p_invitation_id", invitationId)
-        )
+        request("POST", "/projects/$projectId/room-invitations/$invitationId/revoke", JSONObject())
     }
-
-    private fun newUrlSecret(): String {
-        val bytes = ByteArray(32)
-        SecureRandom().nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
-
-    private fun sha256Hex(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
-
-    private suspend fun supabaseRpc(function: String, body: JSONObject): String =
-        withContext(Dispatchers.IO) {
-            val projectUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
-            val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
-            require(projectUrl.startsWith("https://") && publishableKey.isNotBlank()) {
-                "Set the Core Nexus Supabase URL and publishable key in this build."
-            }
-            val accessToken = supabase.auth.currentAccessTokenOrNull()
-                ?: throw HostedApiException(401, "Sign in before managing the project room.")
-            val connection = URL("$projectUrl/rest/v1/rpc/$function").openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 20_000
-                connection.doOutput = true
-                connection.setRequestProperty("apikey", publishableKey)
-                connection.setRequestProperty("Authorization", "Bearer $accessToken")
-                connection.setRequestProperty("Accept", "application/json")
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val output = ByteArrayOutputStream()
-                stream?.use { input ->
-                    val buffer = ByteArray(4096)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        if (output.size() > 256_000) {
-                            throw HostedApiException(502, "Supabase RPC response exceeded the size limit.")
-                        }
-                    }
-                }
-                val text = String(output.toByteArray(), Charsets.UTF_8)
-                if (status !in 200..299) {
-                    val message = runCatching { JSONObject(text).optString("message") }
-                        .getOrNull()?.takeIf { it.isNotBlank() }
-                        ?: "Supabase room operation failed ($status)."
-                    throw HostedApiException(status, message.take(240))
-                }
-                text
-            } finally {
-                connection.disconnect()
-            }
-        }
 
     suspend fun acceptInvitation(
         invitationId: String,
@@ -711,11 +634,21 @@ class HostedApiClient(
         return request("POST", "/invitations/$invitationId/accept", body).getString("participantId")
     }
 
-    private suspend fun request(method: String, path: String, body: JSONObject? = null): JSONObject =
+    private suspend fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+        return try {
+            requestOnce(method, path, body)
+        } catch (e: HostedApiException) {
+            // Access tokens live 15 minutes; refresh once and retry on 401.
+            if (e.statusCode != 401 || auth.refreshNow() == null) throw e
+            requestOnce(method, path, body)
+        }
+    }
+
+    private suspend fun requestOnce(method: String, path: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
             require(isSecureBaseUrl(baseUrl)) { "Set NEXUS_API_BASE_URL to the deployed HTTPS API origin." }
             require(path.startsWith("/") && !path.contains("..")) { "Invalid API path." }
-            val token = supabase.auth.currentAccessTokenOrNull()
+            val token = auth.currentAccessToken()
                 ?: throw HostedApiException(401, "Sign in before accessing hosted collaboration.")
             val connection = URL(baseUrl.trimEnd('/') + "/api/v1" + path).openConnection() as HttpURLConnection
             try {

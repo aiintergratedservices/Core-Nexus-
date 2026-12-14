@@ -74,7 +74,7 @@ class RoomRuntime(context: Context) {
         val invocations = configured.map { provider ->
             val key = vault.get(provider.keyId)?.takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException(
-                    "Save a ${provider.displayName} key in Home > Key Vault first, or use a connected personal gateway."
+                    "Save a ${provider.displayName} key in Settings > Key Vault first, or use a connected personal gateway."
                 )
             Orchestrator.ProviderInvocation(
                 provider = provider.provider,
