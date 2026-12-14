@@ -19,8 +19,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Core Nexus auth, Supabase-free. Live since the PR #71 cutover
- * (2026-12-14): production API on Neon Postgres, Argon2id passwords.
+ * Core Nexus auth, Supabase-free. DRAFT — replaces HostedSupabase.kt
+ * (HostedAuthRepository) when the replacement API ships.
  *
  * What changes vs the old repository:
  *   * No Supabase client, no auth-kt, no OTP. Sign-in is email + password
