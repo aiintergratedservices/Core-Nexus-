@@ -32,9 +32,9 @@ Build Core Nexus as a human-owned, provider-neutral collaboration network for pe
 
 - **Project identity and branding:** Core Nexus is powered by the Invisible People Initiative. Camp LoJack is not part of Core Nexus and must not appear in its product branding, app UI, website, public documentation, repository description, onboarding, API examples, or public links. Use the official project domain `https://core-nexus.theinvisiblepeople.org`. Internal hosting-account identifiers that cannot be changed through project settings must never be presented as Core Nexus ownership or identity.
 
-- Never place provider secrets, gateway bearer tokens, Supabase service-role keys, signing keys, or personal data in source, logs, prompts, room messages, commits, or client-visible configuration.
-- Hosted API must use the caller's verified Supabase JWT and public publishable/anon key; do not introduce a service-role key as a shortcut.
-- Enforce owner identity, project membership, purpose/action scope, expiry, revocation, RLS, replay/rate bounds, attribution, and audit at the trusted boundary.
+- Never place provider secrets, gateway bearer tokens, database credentials, JWT signing secrets, or personal data in source, logs, prompts, room messages, commits, or client-visible configuration.
+- Hosted API auth is Core Nexus email+password (Argon2id) with short-lived JWT access tokens and rotating refresh tokens, backed by Neon Postgres (Supabase was removed in PR #71, cut over 2026-12-14). The API must verify the caller's JWT and enforce authorization in the API layer; never introduce a database superuser/service credential as a shortcut, and never reintroduce email-code sign-in with a provider send cap.
+- Enforce owner identity, project membership, purpose/action scope, expiry, revocation, API-layer authorization checks (the ported RPC predicates), replay/rate bounds, attribution, and audit at the trusted boundary.
 - Fail closed on authorization, consent, identity, or configuration uncertainty.
 - Do not trust client-supplied actor identities or agent output as authorization.
 - Do not remove security checks or weaken tests to make a build pass.

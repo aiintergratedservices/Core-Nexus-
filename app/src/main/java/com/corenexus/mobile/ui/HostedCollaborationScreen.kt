@@ -21,6 +21,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +44,8 @@ import com.corenexus.mobile.data.HostedApiClient
 import com.corenexus.mobile.data.GatewayConnectionStore
 import com.corenexus.mobile.data.GatewayRosterInvoker
 import com.corenexus.mobile.data.SavedGatewayConnection
-import com.corenexus.mobile.data.HostedAuthRepository
+import com.corenexus.mobile.BuildConfig
+import com.corenexus.mobile.data.CnxAuthRepository
 import com.corenexus.mobile.data.HostedInvitation
 import com.corenexus.mobile.data.HostedMessage
 import com.corenexus.mobile.data.HostedDelegation
@@ -51,16 +55,10 @@ import com.corenexus.mobile.data.HostedMember
 import com.corenexus.mobile.data.HostedParticipant
 import com.corenexus.mobile.data.HostedProject
 import com.corenexus.mobile.data.HostedRoomJoinRequest
-import com.corenexus.mobile.data.HostedSupabase
-import com.corenexus.mobile.data.HostedRoomRealtime
-import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -95,35 +93,25 @@ fun HostedCollaborationScreen() {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val supabaseConfigured = HostedSupabase.isConfigured()
     val apiConfigured = HostedApiClient.isConfigured()
-    val auth = remember(context, supabaseConfigured) {
-        if (supabaseConfigured) runCatching { HostedAuthRepository(context) }.getOrNull() else null
+    // Core Nexus email+password auth against the production API. No
+    // Supabase, no email codes: sign-in cannot hit an email rate limit.
+    val auth = remember(context) {
+        CnxAuthRepository(context, BuildConfig.NEXUS_API_BASE_URL)
     }
     val api = remember(auth, apiConfigured) {
-        if (auth != null && apiConfigured) HostedApiClient(auth.client) else null
+        if (apiConfigured) HostedApiClient(auth) else null
     }
 
-    var authStatus by remember(auth) {
-        mutableStateOf<SessionStatus>(
-            if (auth == null) SessionStatus.NotAuthenticated() else SessionStatus.Initializing
-        )
-    }
-    LaunchedEffect(auth) {
-        if (auth == null) {
-            authStatus = SessionStatus.NotAuthenticated()
-        } else {
-            auth.client.auth.sessionStatus.collect { authStatus = it }
-        }
-    }
-
-    val signedIn = authStatus is SessionStatus.Authenticated
-    val signedInEmail = (authStatus as? SessionStatus.Authenticated)?.session?.user?.email.orEmpty()
-    val signedInUserId = (authStatus as? SessionStatus.Authenticated)?.session?.user?.id.orEmpty()
+    var signedIn by remember(auth) { mutableStateOf(auth.isSignedIn()) }
     var email by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var recoveryCodes by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showRecovery by rememberSaveable { mutableStateOf(false) }
+    var recoveryCode by rememberSaveable { mutableStateOf("") }
+    val signedInEmail = email
+    val signedInUserId = if (signedIn) auth.loadSession()?.accountId.orEmpty() else ""
     var displayName by rememberSaveable { mutableStateOf("") }
-    var codeRequested by rememberSaveable { mutableStateOf(false) }
     var subjectType by rememberSaveable { mutableStateOf("human") }
     var externalSubject by rememberSaveable { mutableStateOf("") }
     var projectName by rememberSaveable { mutableStateOf("") }
@@ -293,27 +281,13 @@ fun HostedCollaborationScreen() {
     LaunchedEffect(selectedProjectId, api, signedIn) {
         if (signedIn && api != null && selectedProjectId.isNotBlank()) {
             refreshRoom()
-            realtimeStatus = "Connecting to live room updates…"
-            try {
-                HostedRoomRealtime(HostedSupabase.client(context))
-                    .observeMessages(selectedProjectId) {
-                        realtimeStatus = "Live updates connected"
-                    }
-                    .collect { refreshRoom() }
-            } catch (_: TimeoutCancellationException) {
-                realtimeStatus = "Live updates unavailable; using 5-second refresh"
-                while (true) {
-                    delay(5_000)
-                    refreshRoom()
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                realtimeStatus = "Live updates unavailable; using 5-second refresh"
-                while (true) {
-                    delay(5_000)
-                    refreshRoom()
-                }
+            // Polling replaces Supabase Realtime: the API serves cursor
+            // catch-up reads, and a 5-second refresh keeps the room current
+            // without a persistent socket.
+            realtimeStatus = "Live updates via 5-second refresh"
+            while (true) {
+                delay(5_000)
+                refreshRoom()
             }
         } else {
             realtimeStatus = "Live updates inactive"
@@ -334,12 +308,12 @@ fun HostedCollaborationScreen() {
             Text("Each invitation requires the recipient to sign in and accept. Agent access remains owner-approved and project-scoped.")
         }
 
-        if (!supabaseConfigured || auth == null) {
+        if (!apiConfigured) {
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Supabase is not configured", style = MaterialTheme.typography.titleMedium)
-                        Text("Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY through Gradle properties or environment variables. No service-role key belongs in the Android app.")
+                        Text("Core Nexus API is not configured", style = MaterialTheme.typography.titleMedium)
+                        Text("This build has no valid NEXUS_API_BASE_URL, so sign-in and projects are unavailable.")
                     }
                 }
             }
@@ -347,32 +321,77 @@ fun HostedCollaborationScreen() {
             item {
                 OutlinedTextField(
                     value = email, onValueChange = { email = it.take(254) },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                 )
             }
             item {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            busy = true; error = null; status = null
-                            try {
-                                auth.requestEmailCode(email)
-                                codeRequested = true
-                                status = "A sign-in code was requested. Check your email."
-                            } catch (e: Exception) {
-                                error = e.message?.take(240) ?: "Could not send the sign-in code."
-                            } finally { busy = false }
-                        }
-                    },
-                    enabled = !busy && email.contains("@") && email.length <= 254,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Send email sign-in code") }
+                OutlinedTextField(
+                    value = password, onValueChange = { password = it.take(128) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (showRecovery) "New password (10+ characters)" else "Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
             }
-            if (codeRequested) {
+            if (!showRecovery) {
+                item {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busy = true; error = null; status = null
+                                try {
+                                    auth.signIn(email, password)
+                                    password = ""
+                                    signedIn = true
+                                    status = "Signed in. Loading your projects…"
+                                } catch (e: Exception) {
+                                    error = e.message?.take(240) ?: "Sign-in failed."
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && email.contains("@") && password.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Sign in") }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                busy = true; error = null; status = null
+                                try {
+                                    recoveryCodes = auth.signUp(email, password)
+                                    password = ""
+                                    signedIn = true
+                                    status = "Account created. Save your recovery codes below — they are shown only once."
+                                } catch (e: Exception) {
+                                    error = e.message?.take(240) ?: "Account creation failed."
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && email.contains("@") && password.length >= 10,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Create account") }
+                }
+                item {
+                    Text(
+                        "New here? Create an account with a password of at least 10 characters. No sign-in email is sent.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                item {
+                    OutlinedButton(
+                        onClick = { showRecovery = true; error = null; status = null },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Forgot password? Use a recovery code") }
+                }
+            } else {
                 item {
                     OutlinedTextField(
-                        value = code, onValueChange = { code = it.filter(Char::isDigit).take(12) },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Email verification code") }, singleLine = true
+                        value = recoveryCode, onValueChange = { recoveryCode = it.take(64) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Recovery code") }, singleLine = true
                     )
                 }
                 item {
@@ -381,21 +400,56 @@ fun HostedCollaborationScreen() {
                             scope.launch {
                                 busy = true; error = null; status = null
                                 try {
-                                    auth.verifyEmailCode(email, code)
-                                    status = "Signed in. Loading your projects…"
+                                    auth.recoverWithCode(email, recoveryCode, password)
+                                    password = ""
+                                    recoveryCode = ""
+                                    showRecovery = false
+                                    signedIn = true
+                                    status = "Password reset. You are signed in."
                                 } catch (e: Exception) {
-                                    error = e.message?.take(240) ?: "The verification code was not accepted."
+                                    error = e.message?.take(240) ?: "Recovery failed."
                                 } finally { busy = false }
                             }
                         },
-                        enabled = !busy && code.length in 6..12,
+                        enabled = !busy && email.contains("@") && recoveryCode.isNotBlank() && password.length >= 10,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Verify and sign in") }
+                    ) { Text("Reset password and sign in") }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = { showRecovery = false; error = null; status = null },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Back to sign in") }
                 }
             }
         } else {
             item {
-                Text("Signed in as $signedInEmail", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (signedInEmail.isNotBlank()) "Signed in as $signedInEmail" else "Signed in",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            if (recoveryCodes.isNotEmpty()) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Your recovery codes — shown once", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Save these somewhere safe. Each code can reset your password once if you ever forget it. They will not be shown again.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            recoveryCodes.forEach { recoveryCodeValue ->
+                                Text(recoveryCodeValue, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            OutlinedButton(onClick = {
+                                clipboardManager.setText(AnnotatedString(recoveryCodes.joinToString("\n")))
+                                status = "Recovery codes copied."
+                            }) { Text("Copy recovery codes") }
+                            Button(onClick = { recoveryCodes = emptyList() }) { Text("I saved them") }
+                        }
+                    }
+                }
             }
             item {
                 Text(
@@ -405,13 +459,13 @@ fun HostedCollaborationScreen() {
             }
             if (!apiConfigured || api == null) {
                 item {
-                    Text("Supabase Auth is configured, but NEXUS_API_BASE_URL is not. Deploy the Vercel API and set its HTTPS origin to enable projects and invitations.")
+                    Text("You are signed in, but this build has no valid NEXUS_API_BASE_URL, so projects and invitations are unavailable.")
                 }
                 item {
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true
-                            try { auth.signOut(); codeRequested = false; code = ""; status = "Signed out." }
+                            try { auth.signOut(); signedIn = false; recoveryCodes = emptyList(); status = "Signed out." }
                             catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                             finally { busy = false }
                         }
@@ -424,7 +478,7 @@ fun HostedCollaborationScreen() {
                         OutlinedButton(onClick = {
                             scope.launch {
                                 busy = true
-                                try { auth.signOut(); projects.clear(); invitations.clear(); codeRequested = false; code = ""; status = "Signed out." }
+                                try { auth.signOut(); signedIn = false; recoveryCodes = emptyList(); projects.clear(); invitations.clear(); status = "Signed out." }
                                 catch (e: Exception) { error = e.message?.take(240) ?: "Sign-out failed." }
                                 finally { busy = false }
                             }
@@ -1360,7 +1414,7 @@ fun HostedCollaborationScreen() {
                 }
 
                 item {
-                    OutlinedTextField(value = inviteeSubject, onValueChange = { inviteeSubject = it.take(64) }, modifier = Modifier.fillMaxWidth(), label = { Text("Invitee Supabase user ID (36-character ID)") }, singleLine = true)
+                    OutlinedTextField(value = inviteeSubject, onValueChange = { inviteeSubject = it.take(64) }, modifier = Modifier.fillMaxWidth(), label = { Text("Invitee Core Nexus account ID (36-character ID)") }, singleLine = true)
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
