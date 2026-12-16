@@ -1,18 +1,5 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
-## Branch progress — 2026-12-13 04:50 UTC (branch `feat/drive-obsidian-integrations`, NOT merged)
-
-**Branch entry only; the authoritative main checkpoint below is unchanged.**
-Workstream: Google Drive and Obsidian integration pathways (blueprint §12, §13, §49 Phase 4). Base: main `9099672` (alpha 7).
-
-- **Design:** New `docs/DRIVE-OBSIDIAN-DESIGN.md` — per-user ownership, per-project/per-task scope, read-only default, explicit approval for writes/external actions, credentials stay with the owning user/gateway (Core Nexus receives scoped access, never raw secrets), audit logs, revocation/expiration, source attribution, owner preview before sharing, private memories never shared wholesale.
-- **First working slice:** New `gateway/src/integrations/drive-obsidian.mjs` — scoped connector interface (`listItems` metadata-only / `previewItem` 1,000-char bounded excerpt / `getItem` 100,000-char cap, oversized items refused not truncated), scope validation (expiry, revocation, read budget, project/task/source/allowed-root checks, fail-closed with reason codes), path-traversal rejection, source attribution on every retrieved item, append-only audit log (ids/paths/timestamps only — no content, no credentials), and mock Drive/Obsidian connectors holding fixture data only so tests run with no credentials and no network. Read-only by construction: no write operation exists in the interface.
-- **Tests:** New `gateway/src/integrations/drive-obsidian.test.mjs` — 12 tests, all passing. Full gateway suite: **80/80 pass** (`npm test` in `gateway/`, Node v24.22.1, 2026-12-13 ~04:49 UTC), including all 68 pre-existing tests — no regressions. No secrets in code, tests, or commits.
-- **Not done (remains):** real Drive connector (OAuth via owner gateway, `drive.readonly`), real Obsidian connector (owner-configured vault path), wiring scopes into the gateway HTTP server and hosted API (Supabase tables + RLS + migrations), owner preview-approval UI, write scopes/per-action approvals, knowledge-base ingestion, two-owner E2E tests, read rate limiting. Full list in the design doc §7.
-- **Blockers:** none for this slice. No PR opened (Donny decides); no merges; no deploys; no live external accounts touched; no Kortana/Termux/K3/PM2 changes; Cascade ports 3000–3005 untouched.
-- **Hard constraint (Donny, Dec 12, 22:47 CST):** Vercel free Hobby tier has a 100 deployments/day limit, already exhausted Dec 12. Do NOT trigger any Vercel deploys — no preview deployments, no redeploys, no deploy attempts at all — without Donny's explicit approval for that specific deploy. All validation stays local (builds, unit tests) and in CI. If any validation "needs" a deploy, record it as blocked on the deploy instead of attempting one.
-- **Next:** review this branch, then (separate work) real connectors and hosted-API wiring per design doc §7.
-
 ## Current authoritative checkpoint — 2026-12-12 07:36 UTC
 
 This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.
@@ -48,18 +35,6 @@ This section supersedes older status statements below it. Re-check live GitHub/V
 **Android version:** `6.0.0-alpha.6`  
 **Android versionCode:** `67`  
 **Continuity system:** merged via [PR #37](https://github.com/aiintergratedservices/Core-Nexus-/pull/37), merge commit `45c9bc0c3aa5852c983e6e3847e54df55cabf80b`
-
-## Interop testing — A2A/MCP against real peers (branch `test/a2a-mcp-interop`, 2026-12-13 UTC)
-
-Branch base: main `9099672` (alpha 7). No PR opened; no merge. No deploys triggered — validation is local + CI only, per Donny's Dec 12 22:47 CST constraint (no Vercel deploy of any kind without his explicit approval for that specific deploy; Vercel Hobby 100/day cap already exhausted Dec 12).
-
-- **What changed:** (1) One-line fix in `gateway/src/adapters/a2a/http-json-client.mjs` — HTTP+JSON `message:send` now sends `Content-Type: application/json` instead of the non-standard `application/a2a+json` (test assertion updated). (2) New local reference peers for offline CI: `gateway/src/adapters/a2a/reference-peer.mjs` + `reference-peer.test.mjs` (5 tests: HTTP+JSON and JSON-RPC discover/send/get/list/cancel, the 415 regression test, both JSON-RPC method-name sets, error surfacing) and `gateway/src/adapters/mcp/reference-peer.test.mjs` (2 tests: real adapter vs hand-rolled legacy 2025-06-18 MCP server; skips cleanly without the optional SDK). (3) `docs/A2A-MCP-INTEROP.md` — full peer matrix and gaps. (4) `.github/workflows/gateway-ci.yml` — this branch added to push branches and the `mcp-sdk-integration` job now runs `npm test` with the real SDK installed.
-- **Live-peer results (Dec 12 ~22:50 CST, no signups/keys):** SuperOptiX HTTP+JSON — discovery passed, `message:send` failed HTTP 415 before the fix, passes end to end after it (task completed, real agent answer). SuperOptiX JSON-RPC — discover/send/getTask all pass. AI SENSE JSON-RPC — discovery passes; text-only send correctly surfaces the peer's `-32602` refusal (it requires a skill data part; full task creation verified only via `curl`). MCP adapter — DeepWiki, Context7, Microsoft Learn: connect + listTools + a real tool call all pass (negotiated 2026-07-28); GitMCP (2025-03-26), freeapi.watch (2025-06-18), Library of Alexandria: connect + listTools pass in `auto` mode, pinned `modern` correctly refused for the legacy two. Two transient timeouts and two probe-argument mistakes occurred during probing; each was retried with the correct arguments and is recorded in the interop doc — no result rests on a single failed attempt.
-- **Deliberately not changed:** JSON-RPC method names stay `SendMessage`/`GetTask`/`CancelTask`/`ListTasks` — both live 1.0-card peers accept them (SuperOptiX accepts both name sets; AI SENSE documents only these). Renaming to `message/send`-style names would risk breaking AI SENSE interop.
-- **Tests run:** `npm test` in `gateway/` — 75 pass, 0 fail (was 68; +7 new). `node src/adapters/mcp/sdk-smoke.mjs` still passes. MCP legacy tests verified to skip (2 skipped) with the SDK uninstalled.
-- **Still not implemented:** A2A gRPC, streaming, files/media, push, OAuth acquisition, inbound A2A server, DNS pinning/egress enforcement, A2A structured data parts, MCP stdio. See `docs/A2A-MCP-INTEROP.md`.
-- **Kortana:** nothing installed or run on Kortana; Termux/K3/PM2 and Cascade ports 3000–3005 untouched.
-- **Needs Donny:** review the fix + tests when convenient; decide whether structured data-part support for AI SENSE-style peers is wanted as a follow-up. No deploy, account, or secret needed for this branch.
 
 ## Latest session checkpoint — 2026-12-12 (public preview + direct agent RPC pilot)
 
@@ -327,39 +302,23 @@ Design and test the owner-scoped remote-worker authentication boundary against t
 3. Recheck CodeQL Java/Kotlin completion and preserve the Android artifact/run link.
 4. Keep `main` canonical; do not resume parallel feature branches unless a scoped PR is intentionally created.
 
-
-## TypeScript/JavaScript SDK — 2026-12-13T04:52:35Z
-
-- **Branch:** `feat/sdk-typescript` (from main `90996727c0459013638da27213dabd0be801a7bc`). **No merge, no PR opened** — Donny decides.
-- **What changed:** new dependency-free TypeScript/JavaScript SDK under `gateway/typescript/` (`@core-nexus/gateway-sdk` 0.1.0-alpha.1), mirroring the Python SDK's scope and the Gateway Open Contract v1.0, plus the hosted Collective API:
-  - `src/gateway-client.ts` — `GatewayClient`: `discover`, `pair`, `createGrant`, `invoke`, `revokeGrant`, `revokeConnection`, `ownerOverview`, plus `negotiateCapabilities` (blueprint §5: supported/missing/limited-mode intersection).
-  - `src/collective-client.ts` — `CollectiveClient`: agent methods (`agentSession`, room messages, pairing redeem with a `cnx_agent_…` credential) and owner methods (Supabase JWT: projects, room messages, members, invitations, room invitations + join-request review, delegations, agent task lifecycle claim/complete/fail/cancel, checkpoints, voice consent records).
-  - `src/http.ts` — shared transport: global `fetch`, redirects never followed, bounded responses, structured `GatewayError` (status/code/message, never carries credentials). `src/types.ts`, `src/errors.ts`, `src/index.ts`, `README.md`, runnable `examples/basic-usage.mjs`.
-  - Tests: mock-server suites mirroring the Python tests (`tests/gateway-client.test.ts`, `tests/collective-client.test.ts`) plus `tests/gateway-live.test.mjs`, a live interop test against the real reference gateway runtime in-process (discover → pair → grant → invoke → revoke, and replay-protection 409).
-  - CI: new `typescript-sdk` job in `.github/workflows/gateway-ci.yml` (`npm ci` → build → `npm test` → example); `gateway/README.md` gains a Client SDKs section; `.gitignore` gains `gateway/typescript/dist/`.
-- **Tests run (all local, loopback only; no live network, no deploys):**
-  - `npm --prefix gateway/typescript test` — typecheck + **39/39 pass** (14 gateway-client, 23 collective-client, 2 live interop).
-  - `npm run build` — clean `tsc` emit to `dist/` (imports rewritten to `.js`); built package imports and the example runs end to end against a loopback gateway.
-  - Existing suites re-run, no regressions: `gateway` runtime `npm test` — **107 pass**; Python SDK `python -m unittest discover -s gateway/python/tests` — **8/8 pass** (via `PYTHONPATH`; system pip is PEP 668-blocked, CI installs into a venv as before).
-  - CI job simulated locally from a clean checkout state (`rm -rf node_modules dist && npm ci && npm run build && npm test && node examples/basic-usage.mjs`) — all green. `gateway-ci.yml` parses as valid YAML.
-- **Deliberately not changed:** Python SDK, gateway runtime, hosted API, Android app, Supabase migrations, Kortana adapter, Termux/K3/PM2. Ports 3000–3005 untouched. No secrets in code, logs, or commits. No Vercel deploy attempted (free Hobby 100/day cap exhausted Dec 12; per Donny's Dec 12 22:47 CST constraint, no deploy without his explicit approval for that specific deploy).
-- **Blockers / not verified:** CI has not run on this branch yet (only local simulation); no live E2E against a deployed backend — stays blocked on a Donny-approved deploy. The SDK is unpublished (no npm publish; not independently security audited) — alpha only.
-- **Approval needed from Donny:** review + merge decision for this branch (no PR opened yet); a deploy decision is separate and not requested here.
-
-### Next actions
-1. Donny reviews `feat/sdk-typescript`; open the PR only on his go-ahead.
-2. After CI passes on the PR, consider publishing `@core-nexus/gateway-sdk` 0.1.0-alpha.1 to npm (separate approval).
-3. Live E2E of `CollectiveClient` against a deployed backend remains blocked on the deploy approval (see constraint above).
-
-### Push-status correction — 2026-12-13T05:00Z (local only, held — NOT pushed)
-
-- **Branch `feat/sdk-typescript` exists on GitHub** (created from main `9099672`); head is `1f760bb1426a3def247894e466073cec33ac2108` (verified by read-only check 05:00Z). **The push is PARTIAL — 7 of 19 files are on the branch:**
-  - On the branch: `gateway/typescript/tsconfig.json` (`07ddcd4c`, minified formatting — differs from local pretty-printed file), `.gitignore` (`53bb2086`), `docs/SESSION-HANDOFF.md` (`56ba0d81`, the entry above as written at 04:52Z), `gateway/README.md` (`c934aec6`), `gateway/typescript/README.md` (`642a0559`), `gateway/typescript/examples/basic-usage.mjs` (`3c199d33`), `gateway/typescript/package-lock.json` (`1f760bb1`).
-  - **NOT on the branch (held locally):** `package.json`, all of `src/` (6 files), all of `tests/` (3 files), `tsconfig.check.json`, exact-content `tsconfig.json`, and `.github/workflows/gateway-ci.yml`.
-- **Why the push stopped:**
-  - `push_files` (git-trees API) fails deterministically with **403 `Resource not accessible by integration`** for this GitHub App installation — two attempts, same error. Single-file contents-API writes work, so the remaining files were being pushed one by one.
-  - `.github/workflows/gateway-ci.yml` is **blocked separately**: **403 `refusing to allow a GitHub App to create or update workflow ... without workflows permission`**. The CI job described in the entry above is therefore NOT on the branch. The App installation needs the `workflows` permission (owner action) or a human must push that file.
-  - **Donny's STOP order (Dec 12, 22:59 CST): all external writes halted immediately — no further pushes, PR, or branch actions until he explicitly approves.** No approval prompts were triggered after the stop.
-- **Held batch (ready to push as one batch when Donny approves):** the 12 remaining files above (exact local contents), plus this correction addendum to `docs/SESSION-HANDOFF.md`. Sync record kept locally at `~/workspace/core-nexus-ws-sdk-ts.muse-github-snapshot-sync.json`. Per Donny's batching rule: one branch (`feat/sdk-typescript`), one PR, no further pushes until approved.
-- **Work itself is complete and fully tested locally** (39/39 SDK tests, 107 gateway runtime tests, 8/8 Python SDK tests, build + example green). Nothing in the SDK references Camp LoJack (per Donny's Dec 12 22:56 CST product-separation rule; code reuse allowed, no product tie-in — none present).
-- **Needs from Donny:** (1) approval to finish pushing the held batch; (2) decision on the `workflows` App permission (or a human push of `gateway-ci.yml`); (3) PR/merge decision for `feat/sdk-typescript` once complete. No Vercel deploy is involved or requested.
+## Personal Cascade MVP slice staged — 2026-12-15 (local only, not pushed)
+- Branch `feat/cascade-mvp` off main `b06afc3`, staged in
+  `~/workspace/core-nexus-cascade-stage` (worktree). Donny approved building
+  Dec 15 9:50 PM CST; pushes/merges/deploys only as a warned tap batch with
+  Donny present — none fired tonight.
+- Added: `cascade/src/cascade.ts` engine (lane cards, budget modes
+  Free-only/Smart/Quality/Private, 80% soft-stop, proficiency routing, peer
+  critique author≠critic, verification citations/confidence, prompt
+  compression/cache, quota-reset scheduling, savings estimate, accessibility
+  + data-saver policy), `cascade/test/cascade.test.ts` (**12/12 pass** via
+  `npm run test:cascade`), Kotlin mirror `orchestration/Cascade.kt` +
+  `CascadeTest.kt`, `ui/CascadeScreen.kt` wired into Agents tab (EN/ES,
+  voice in/out, read-aloud highlight, dyslexia spacing, plain language,
+  data-saver), `docs/CASCADE-MVP.md`.
+- Honesty: consumer apps = manual bridge, never auto-routed; no invented
+  quotas (limits null until user/provider sets them); savings = estimate.
+- Not verified: Android compile (no local Gradle/SDK — CI on PR decides);
+  no live provider usage wiring yet (local log-use counters).
+- Land batch: push (1) + open PR (1) + merge after CI green (1) = 3 taps,
+  1 deploy. No SQL/secrets/env changes.
