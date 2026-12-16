@@ -1,5 +1,22 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
+## E2E validation suite — 2026-12-13 04:55 UTC (branch `test/e2e-validation-suite`, NOT merged)
+
+- **Base:** main `9099672` (alpha 7). Branch `test/e2e-validation-suite`, created fresh from main. No PR opened; Donny decides. No merges, no deploys, no logins, no live database writes.
+- **What changed:**
+  - `server/test/e2e-validation.test.ts` — offline end-to-end suite (4 tests) driving `createApiHandler` against an in-memory fake Supabase that enforces per-owner row scoping, hashed invitation codes / agent credentials, and the task state machine. Covers: smoke contract (health 200; agent session/messages 401 without a credential; unconfigured backend 503), full first-room journey (owner bootstrap → first project/room → invitation → Kortana + Gemini join with owner-approved credentials → attributed messaging → task create/claim/checkpoint/complete with 409 on complete-before-claim → peer critique → synthesis → human approval → transcript attribution), task fail/cancel terminal states, rejected join request gets no credential, and two-owner isolation (second owner sees empty project list/transcript/tasks and gets 403 on write) plus credential revocation (session + posting → 401).
+  - `scripts/e2e/run-live-e2e.mjs` — dependency-free live runner (Node fetch only) for the same journey against a real deployment. Takes `CNX_API_URL`, `CNX_OWNER_JWT`, optional `CNX_OWNER_B_JWT`; never prints or writes a JWT, invitation code, or agent credential; writes a JSON report with pass/fail/skip/blocked per step. `--smoke-only`, `--no-revoke`, `--out <file>` supported. Exit 0 pass / 1 fail-or-blocked / 2 crash.
+  - `docs/E2E-VALIDATION-RUNBOOK.md` — exact steps, expected results per step, Donny-only prerequisites, current blockers, and the "First live room" verification checklist (report §G + blueprint §46).
+  - `package.json` scripts: `test:e2e`, `e2e:live` (existing `test:api` now includes the E2E file).
+- **Test results (all local, no live deployment):**
+  - `npm run test:e2e`: 4/4 pass.
+  - `npm run test:api`: 37/37 pass (33 pre-existing + 4 E2E).
+  - `npm run typecheck:api`: clean.
+  - Live runner blocked-path checks: no `CNX_API_URL` → `BLOCKED`, exit 1; unreachable origin → health step `BLOCKED`, exit 1; smoke-only against a local stub server returning health 200 / agent 401s → 3/3 pass, exit 0.
+- **Honest scope notes recorded in the suite + runbook:** no separate "room" entity (a project IS the room); no dedicated critique/synthesis endpoint (critique/synthesis/approval are attributed room messages); task claim/complete are owner-mediated (owner JWT, not agent credential); registration has no API endpoint (Supabase Auth in the app, Donny-only). Live peer critique/synthesis across real provider outputs, voice, Drive/Obsidian, relay/worker, and gateway provider invocation remain unfinished and are out of scope for this suite.
+- **Blockers — live run PENDING, not failed:** (1) No live backend deployment — no deploy may be attempted without Donny's explicit approval for that specific deploy (Vercel Hobby 100/day cap, exhausted Dec 12). (2) No owner account/JWT yet (Donny-only). (3) No second owner account for the live isolation check. (4) Official-domain DNS outstanding (NXDOMAIN).
+- **Next action:** Donny approves a specific preview deploy (with dedicated non-production Supabase env vars); then run `node scripts/e2e/run-live-e2e.mjs --out e2e-live-report.json` with the owner JWTs from §4 of the runbook, and record the verdict + deployment URL + SHA in this handoff.
+
 ## Current authoritative checkpoint — 2026-12-12 07:36 UTC
 
 This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.
