@@ -1,5 +1,20 @@
 # Engineering handoff — Core Nexus 6.0 alpha
 
+## Workstream entry — 2026-12-13 ~05:00 UTC: two-owner permission/isolation E2E tests (branch `test/two-owner-e2e`, UNMERGED)
+
+This entry records work on the unmerged branch `test/two-owner-e2e` (base main `9099672`, alpha 7). It does **not** supersede the authoritative checkpoint below (2026-12-12 07:36 UTC); it is a parallel-workstream progress note. Do not merge or deploy from it without Donny's approval; no PR has been opened.
+
+- **What changed (4 files, branch only):**
+  - `supabase/tests/two_owner_isolation.sql` (new) — one continuous owner-A-vs-owner-B-plus-outsider-C scenario: project/room/message/task read isolation, invitation-flow negatives, per-agent credential scoping (incl. read-only observer, guessed hashes, revocation), guessed-ID negatives, cross-owner write denials, task-lifecycle ownership (claim/complete/fail/cancel/checkpoint), anon-role negatives, and a conditional Realtime publication check (skips where the `supabase_realtime` publication does not exist).
+  - `server/test/two-owner.test.ts` (new, 14 tests) — API-level isolation with the mocked client: inserts stamp the RPC owner id, owner-checked actions forward only URL ids, agent routes accept no project id, every `42501` maps to sanitized `403 SCOPE_DENIED`, guessed/revoked/malformed credentials rejected before room access, non-UUID path ids never reach the database.
+  - `docs/TWO-OWNER-E2E.md` (new) — coverage map, how to run, the live-run procedure, and the linter-warning verdicts (see below).
+  - `.github/workflows/supabase-security-ci.yml` — one added step running the new SQL test after the identity-broker tests.
+- **Linter verdicts (code-reviewed, no security behavior changed):** the 4 RLS `auth_rls_initplan` warnings are exactly the 4 direct `auth.uid()` calls in policies (`owners_select_self`, `owners_insert_self`, `invitations_select_inviter_or_invitee`, `invitations_insert_project_owner`) — performance-only, intentional for now; the fix (`(select auth.uid())`) is documented as a follow-up migration, not applied. The handoff's "11 SECURITY DEFINER warnings" was the 9-migration count; the tree now has 32 distinct `SECURITY DEFINER` functions (33 definitions), all setting `SET search_path = public, pg_temp`, all with entry auth/token checks and narrow grants — intentional, no change. Full inventory in `docs/TWO-OWNER-E2E.md`.
+- **Test results (local, this branch):** `npm run typecheck:api` clean; `npm run test:api` — **47 pass, 0 fail** (33 pre-existing + 14 new). SQL syntax validated with `pg-query-parser` (libpg_query) after stripping psql meta-commands and substituting psql variables — new file parses (194 statements), as do all 5 existing SQL test files; garbage/broken-SQL controls correctly fail. Syntax only, not execution: no `psql`/Docker exists on this VM, so the SQL tests have **not** run against a database yet — the `supabase-security-ci` workflow run (on PR) is the authority.
+- **Blocked:** live execution of the two-owner tests against the deployed backend is blocked on a deploy. Per Donny's hard constraint (Dec 12, 2026 22:47 CST), no Vercel deploy of any kind may be attempted without his explicit approval for that specific deploy, and this repo's Vercel–GitHub integration auto-creates a preview deployment on branch push — so **this branch has not been pushed to GitHub**. It exists only in the local workstream checkout; pushing it (or opening the PR) needs Donny's explicit approval for that specific push/deploy. No deploys, logins, live database writes, or secrets were involved in this work.
+- **Not changed:** no migrations, no RLS/RPC behavior, no API logic, no Kortana/Termux/K3/PM2 anything, no Cascade ports.
+- **Next action:** Donny approves (or declines) pushing branch `test/two-owner-e2e` / opening a PR (no merge without his decision); then CI runs the SQL tests, and after a separately approved deploy the live-run procedure in `docs/TWO-OWNER-E2E.md` executes.
+
 ## Current authoritative checkpoint — 2026-12-12 07:36 UTC
 
 This section supersedes older status statements below it. Re-check live GitHub/Vercel state before acting.
