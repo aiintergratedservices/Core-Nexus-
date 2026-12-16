@@ -16,7 +16,7 @@ export type { CollectiveError } from "./errors.ts";
 export { GatewayClient } from "./gateway-client.ts";
 export type { GatewayClientOptions } from "./gateway-client.ts";
 export { CollectiveClient } from "./collective-client.ts";
-export type { CollectiveClientOptions } from "./collective-client.ts";
+export type { CollectiveClientOptions, AuthSession } from "./collective-client.ts";
 export type {
   AgentGrantSummary,
   AgentSession,

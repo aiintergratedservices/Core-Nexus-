@@ -6,7 +6,8 @@
  * - Agent: an owner-issued `cnx_agent_…` credential, used only for
  *   `agentSession`, `listAgentMessages`, `postAgentMessage`, and the public
  *   pairing redeem. It identifies one agent in one project.
- * - Owner: the caller's Supabase JWT (`accessToken`), used for project,
+ * - Owner: a Core Nexus access token (`accessToken`, 15-minute HS256 JWT
+ *   from `POST /auth/signin`; use `signIn`/`refreshSession`), used for project,
  *   invitation, delegation, task, and voice management.
  *
  * Credentials remain in memory only and are never logged or stored by this
@@ -43,10 +44,19 @@ import type {
   VoiceSession,
 } from "./types.ts";
 
+/** Session returned by signIn/refreshSession. Access token lives 15 minutes;
+ * refresh token rotates on every refresh — always store the newest pair. */
+export interface AuthSession {
+  account: { id: string; email: string; plan: string };
+  accessToken: string;
+  refreshToken: string;
+  refreshExpiresAt: string;
+}
+
 export interface CollectiveClientOptions extends ClientOptions {
   /** Owner-issued per-agent credential (`cnx_agent_…`). */
   agentCredential?: string;
-  /** Caller's Supabase JWT for owner operations. */
+  /** Core Nexus access token (15-min JWT from signIn/refreshSession) for owner operations. */
   accessToken?: string;
 }
 
@@ -150,6 +160,38 @@ export class CollectiveClient {
   }
 
   // -------------------------------------------------------------------------
+  // Owner auth (Core Nexus password auth; no Supabase)
+  // -------------------------------------------------------------------------
+
+  /** Sign in with email + password. Stores the access token on this client. */
+  async signIn(email: string, password: string, deviceLabel?: string): Promise<AuthSession> {
+    requireText(email, "email", 320);
+    requireText(password, "password", 1024);
+    const result = await this.request("POST", "auth/signin", {
+      email, password, ...(deviceLabel ? { deviceLabel } : {}),
+    });
+    const session = result as unknown as AuthSession;
+    this.accessToken = session.accessToken;
+    return session;
+  }
+
+  /** Rotate a refresh token for a fresh session. Stores the new access token. */
+  async refreshSession(refreshToken: string): Promise<AuthSession> {
+    requireText(refreshToken, "refreshToken", 1024);
+    const result = await this.request("POST", "auth/refresh", { refreshToken });
+    const session = result as unknown as AuthSession;
+    this.accessToken = session.accessToken;
+    return session;
+  }
+
+  /** Revoke a refresh token server-side and clear the stored access token. */
+  async signOut(refreshToken: string): Promise<void> {
+    requireText(refreshToken, "refreshToken", 1024);
+    await this.request("POST", "auth/signout", { refreshToken });
+    this.accessToken = undefined;
+  }
+
+  // -------------------------------------------------------------------------
   // Agent identity (cnx_agent_ credential)
   // -------------------------------------------------------------------------
 
@@ -207,7 +249,7 @@ export class CollectiveClient {
   }
 
   // -------------------------------------------------------------------------
-  // Owner identity and projects (Supabase JWT)
+  // Owner identity and projects (Core Nexus access token)
   // -------------------------------------------------------------------------
 
   /** Ensure the caller's participant record and return it. */
@@ -369,7 +411,7 @@ export class CollectiveClient {
 
   /**
    * Redeem a room invitation code as an owner-signed-in caller. (Agents
-   * without a Supabase account use `redeemAgentPairing` instead.)
+   * without an owner account use `redeemAgentPairing` instead.)
    */
   async redeemRoomInvitation(options: {
     code: string;

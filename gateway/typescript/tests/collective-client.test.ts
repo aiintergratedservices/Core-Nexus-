@@ -51,6 +51,15 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && path === "/api/v1/health") {
     return sendJson(res, 200, { status: "ok", service: "core-nexus-api", apiVersion: "1" });
   }
+  if (req.method === "POST" && path === "/api/v1/auth/signin") {
+    return sendJson(res, 200, { account: { id: "acct-1", email: "owner@example.com", plan: "free" }, accessToken: "access-1", refreshToken: "refresh-1", refreshExpiresAt: "2027-01-01T00:00:00Z" });
+  }
+  if (req.method === "POST" && path === "/api/v1/auth/refresh") {
+    return sendJson(res, 200, { account: { id: "acct-1", email: "owner@example.com", plan: "free" }, accessToken: "access-2", refreshToken: "refresh-2", refreshExpiresAt: "2027-01-02T00:00:00Z" });
+  }
+  if (req.method === "POST" && path === "/api/v1/auth/signout") {
+    return sendJson(res, 200, { ok: true });
+  }
   if (req.method === "POST" && path === "/api/v1/agent/pairing/redeem") {
     return sendJson(res, 202, { requestId: REQUEST_ID, status: "pending_owner_approval" });
   }
@@ -458,4 +467,19 @@ test("voice-preserving dubbing requires synthesis consent", async () => {
 
 test("remote http is rejected", () => {
   assert.throws(() => new CollectiveClient("http://api.example.com"), /remote URLs must use HTTPS/);
+});
+
+test("signIn/refreshSession/signOut manage the owner access token", async () => {
+  const client = new CollectiveClient(baseUrl);
+  const session = await client.signIn("owner@example.com", "correct horse battery");
+  assert.equal(session.accessToken, "access-1");
+  assert.equal(client.accessToken, "access-1");
+  const rotated = await client.refreshSession(session.refreshToken);
+  assert.equal(rotated.refreshToken, "refresh-2");
+  assert.equal(client.accessToken, "access-2");
+  await client.signOut(rotated.refreshToken);
+  assert.equal(client.accessToken, undefined);
+  const authCalls = seen.filter((c) => c.path.startsWith("/api/v1/auth/"));
+  assert.deepEqual(authCalls.map((c) => c.path), ["/api/v1/auth/signin", "/api/v1/auth/refresh", "/api/v1/auth/signout"]);
+  assert.equal(authCalls[0].auth, undefined);
 });
