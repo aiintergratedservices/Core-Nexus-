@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "declaration": false,
+    "noEmit": true,
+    "outDir": "dist-check",
+    "rootDir": ".",
+    "allowImportingTsExtensions": true
+  },
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts"
+  ]
+}

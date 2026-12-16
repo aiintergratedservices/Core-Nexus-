@@ -326,3 +326,40 @@ Design and test the owner-scoped remote-worker authentication boundary against t
 2. Only after the preview is verified, decide whether to promote the official domain to the new deployment. Keep production changes separately authorized.
 3. Recheck CodeQL Java/Kotlin completion and preserve the Android artifact/run link.
 4. Keep `main` canonical; do not resume parallel feature branches unless a scoped PR is intentionally created.
+
+
+## TypeScript/JavaScript SDK — 2026-12-13T04:52:35Z
+
+- **Branch:** `feat/sdk-typescript` (from main `90996727c0459013638da27213dabd0be801a7bc`). **No merge, no PR opened** — Donny decides.
+- **What changed:** new dependency-free TypeScript/JavaScript SDK under `gateway/typescript/` (`@core-nexus/gateway-sdk` 0.1.0-alpha.1), mirroring the Python SDK's scope and the Gateway Open Contract v1.0, plus the hosted Collective API:
+  - `src/gateway-client.ts` — `GatewayClient`: `discover`, `pair`, `createGrant`, `invoke`, `revokeGrant`, `revokeConnection`, `ownerOverview`, plus `negotiateCapabilities` (blueprint §5: supported/missing/limited-mode intersection).
+  - `src/collective-client.ts` — `CollectiveClient`: agent methods (`agentSession`, room messages, pairing redeem with a `cnx_agent_…` credential) and owner methods (Supabase JWT: projects, room messages, members, invitations, room invitations + join-request review, delegations, agent task lifecycle claim/complete/fail/cancel, checkpoints, voice consent records).
+  - `src/http.ts` — shared transport: global `fetch`, redirects never followed, bounded responses, structured `GatewayError` (status/code/message, never carries credentials). `src/types.ts`, `src/errors.ts`, `src/index.ts`, `README.md`, runnable `examples/basic-usage.mjs`.
+  - Tests: mock-server suites mirroring the Python tests (`tests/gateway-client.test.ts`, `tests/collective-client.test.ts`) plus `tests/gateway-live.test.mjs`, a live interop test against the real reference gateway runtime in-process (discover → pair → grant → invoke → revoke, and replay-protection 409).
+  - CI: new `typescript-sdk` job in `.github/workflows/gateway-ci.yml` (`npm ci` → build → `npm test` → example); `gateway/README.md` gains a Client SDKs section; `.gitignore` gains `gateway/typescript/dist/`.
+- **Tests run (all local, loopback only; no live network, no deploys):**
+  - `npm --prefix gateway/typescript test` — typecheck + **39/39 pass** (14 gateway-client, 23 collective-client, 2 live interop).
+  - `npm run build` — clean `tsc` emit to `dist/` (imports rewritten to `.js`); built package imports and the example runs end to end against a loopback gateway.
+  - Existing suites re-run, no regressions: `gateway` runtime `npm test` — **107 pass**; Python SDK `python -m unittest discover -s gateway/python/tests` — **8/8 pass** (via `PYTHONPATH`; system pip is PEP 668-blocked, CI installs into a venv as before).
+  - CI job simulated locally from a clean checkout state (`rm -rf node_modules dist && npm ci && npm run build && npm test && node examples/basic-usage.mjs`) — all green. `gateway-ci.yml` parses as valid YAML.
+- **Deliberately not changed:** Python SDK, gateway runtime, hosted API, Android app, Supabase migrations, Kortana adapter, Termux/K3/PM2. Ports 3000–3005 untouched. No secrets in code, logs, or commits. No Vercel deploy attempted (free Hobby 100/day cap exhausted Dec 12; per Donny's Dec 12 22:47 CST constraint, no deploy without his explicit approval for that specific deploy).
+- **Blockers / not verified:** CI has not run on this branch yet (only local simulation); no live E2E against a deployed backend — stays blocked on a Donny-approved deploy. The SDK is unpublished (no npm publish; not independently security audited) — alpha only.
+- **Approval needed from Donny:** review + merge decision for this branch (no PR opened yet); a deploy decision is separate and not requested here.
+
+### Next actions
+1. Donny reviews `feat/sdk-typescript`; open the PR only on his go-ahead.
+2. After CI passes on the PR, consider publishing `@core-nexus/gateway-sdk` 0.1.0-alpha.1 to npm (separate approval).
+3. Live E2E of `CollectiveClient` against a deployed backend remains blocked on the deploy approval (see constraint above).
+
+### Push-status correction — 2026-12-13T05:00Z (local only, held — NOT pushed)
+
+- **Branch `feat/sdk-typescript` exists on GitHub** (created from main `9099672`); head is `1f760bb1426a3def247894e466073cec33ac2108` (verified by read-only check 05:00Z). **The push is PARTIAL — 7 of 19 files are on the branch:**
+  - On the branch: `gateway/typescript/tsconfig.json` (`07ddcd4c`, minified formatting — differs from local pretty-printed file), `.gitignore` (`53bb2086`), `docs/SESSION-HANDOFF.md` (`56ba0d81`, the entry above as written at 04:52Z), `gateway/README.md` (`c934aec6`), `gateway/typescript/README.md` (`642a0559`), `gateway/typescript/examples/basic-usage.mjs` (`3c199d33`), `gateway/typescript/package-lock.json` (`1f760bb1`).
+  - **NOT on the branch (held locally):** `package.json`, all of `src/` (6 files), all of `tests/` (3 files), `tsconfig.check.json`, exact-content `tsconfig.json`, and `.github/workflows/gateway-ci.yml`.
+- **Why the push stopped:**
+  - `push_files` (git-trees API) fails deterministically with **403 `Resource not accessible by integration`** for this GitHub App installation — two attempts, same error. Single-file contents-API writes work, so the remaining files were being pushed one by one.
+  - `.github/workflows/gateway-ci.yml` is **blocked separately**: **403 `refusing to allow a GitHub App to create or update workflow ... without workflows permission`**. The CI job described in the entry above is therefore NOT on the branch. The App installation needs the `workflows` permission (owner action) or a human must push that file.
+  - **Donny's STOP order (Dec 12, 22:59 CST): all external writes halted immediately — no further pushes, PR, or branch actions until he explicitly approves.** No approval prompts were triggered after the stop.
+- **Held batch (ready to push as one batch when Donny approves):** the 12 remaining files above (exact local contents), plus this correction addendum to `docs/SESSION-HANDOFF.md`. Sync record kept locally at `~/workspace/core-nexus-ws-sdk-ts.muse-github-snapshot-sync.json`. Per Donny's batching rule: one branch (`feat/sdk-typescript`), one PR, no further pushes until approved.
+- **Work itself is complete and fully tested locally** (39/39 SDK tests, 107 gateway runtime tests, 8/8 Python SDK tests, build + example green). Nothing in the SDK references Camp LoJack (per Donny's Dec 12 22:56 CST product-separation rule; code reuse allowed, no product tie-in — none present).
+- **Needs from Donny:** (1) approval to finish pushing the held batch; (2) decision on the `workflows` App permission (or a human push of `gateway-ci.yml`); (3) PR/merge decision for `feat/sdk-typescript` once complete. No Vercel deploy is involved or requested.

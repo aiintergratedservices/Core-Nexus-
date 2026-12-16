@@ -148,3 +148,15 @@ npm test
 ```
 
 The tests cover public discovery, native agent-capability invocation without a provider brand, provider/model routing, explicit pairing, project and provider/model scope denial, replay rejection, stale timestamps, owner revocation, and encrypted persistence across process restart. CI runs them on Node.js 22.
+
+## Client SDKs
+
+Dependency-free clients for the gateway contract and the hosted Collective API:
+
+- **TypeScript/JavaScript** — [`typescript/`](typescript/) (`@core-nexus/gateway-sdk`):
+  `GatewayClient` (contract v1.0, mirrors the Python SDK) plus
+  `CollectiveClient` (hosted API v1: rooms, messages, invitations, agent
+  task lifecycle, checkpoints). `npm --prefix gateway/typescript test`.
+- **Python** — [`python/`](python/) (`core-nexus-gateway`): standard-library
+  `GatewayClient` for the gateway contract. See its README.
+
