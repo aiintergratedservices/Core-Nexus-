@@ -2,10 +2,13 @@
   "name": "core-nexus-hosted-api",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test:api": "tsx --test server/test/*.test.ts",
-    "typecheck:api": "tsc --noEmit"
+    "typecheck:api": "tsc --noEmit",
+    "test:cascade": "tsx --test cascade/test/*.test.ts"
   },
   "dependencies": {
     "argon2": "^0.41.0",

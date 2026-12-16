@@ -52,6 +52,7 @@ import com.corenexus.mobile.model.NexusTheme
 import com.corenexus.mobile.model.ThemePreference
 import com.corenexus.mobile.model.migrateLegacyTheme
 import com.corenexus.mobile.model.resolveTheme
+import com.corenexus.mobile.ui.CascadeSection
 import com.corenexus.mobile.ui.HostedCollaborationScreen
 import com.corenexus.mobile.ui.KeyVaultPanel
 import com.corenexus.mobile.ui.NexusDestination
@@ -619,6 +620,8 @@ private fun AgentsScreen(runtime: RoomRuntime, identity: AgentIdentity, onIdenti
     "Your team, their gateway connections, and the identity your AI shows the world."
 ) {
     var agents by remember { mutableStateOf(runtime.loadAgents()) }
+    CascadeSection()
+    HorizontalDivider()
     Text("Your agent team", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
     Text(
         "Only the on-device fake provider can run. Named cloud providers stay off until a key is saved and a live call is explicitly requested.",
