@@ -194,7 +194,7 @@ export class A2AHttpJsonClient {
       accept: "application/a2a+json, application/json",
       "A2A-Version": A2A_VERSION
     };
-    if (body !== undefined) headers["content-type"] = "application/a2a+json";
+    if (body !== undefined) headers["content-type"] = "application/json";
     if (this.authorization) headers.authorization = this.authorization;
     try {
       const response = await this.fetchImpl(url, {
