@@ -47,13 +47,13 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Initialize CodeQL for Kotlin
         if: matrix.language == 'java-kotlin'
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: java-kotlin
           build-mode: manual
       - name: Initialize CodeQL for JavaScript and TypeScript
         if: matrix.language == 'javascript-typescript'
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
       - name: Build Android code for CodeQL
@@ -61,8 +61,8 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Autobuild JavaScript and TypeScript
         if: matrix.language == 'javascript-typescript'
-        uses: github/codeql-action/autobuild@v3
+        uses: github/codeql-action/autobuild@v4
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
