@@ -11,7 +11,7 @@
     "test:cascade": "tsx --test cascade/test/*.test.ts"
   },
   "dependencies": {
-    "argon2": "^0.41.0",
+    "argon2": "^0.45.3",
     "jose": "^6.0.0",
     "pg": "^8.13.0"
   },
